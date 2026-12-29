@@ -1,0 +1,127 @@
+---
+title: "Growth phenology, cross-validation and uncertainty"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Growth phenology, cross-validation and uncertainty}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5)
+```
+
+This vignette shows what can be done with the curves fitted by `XPSgrowth()`:
+the timing and rate of growth, a comparison of the fitting methods that is
+not biased towards the flexible ones, and confidence bands.
+
+```{r setup}
+library(rTG)
+data(data_trees)
+
+spruce <- data_trees[data_trees$Species == "PCAB" & data_trees$Tissue == "XYLEM" &
+                       data_trees$Tree %in% c("1", "2", "3"), ]
+
+simulation <- XPSgrowth(spruce,
+                        ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                        fitting_method = c("gompertz", "gam", "brnn"),
+                        unified_parameters = TRUE,
+                        gam_k = 10, gam_sp = 0.5, brnn_neurons = 3,
+                        seed = 1, progress = FALSE)
+```
+
+## Growth phenology
+
+`growth_phenology()` uses the fitted curve with one value per day, so it
+works in the same way for all methods. The seasonal growth (`total`) is the
+largest value of the curve. The onset and cessation of growth are the days on
+which 5 % and 95 % of the seasonal growth are reached, and the columns
+`doy_5` to `doy_95` give the days for other shares.
+
+```{r}
+phenology <- growth_phenology(simulation)
+
+phenology[, c("key", "method", "total", "onset", "cessation", "duration",
+              "max_rate", "doy_max_rate", "doy_50")]
+```
+
+The shares that define the onset and cessation can be changed:
+
+```{r}
+growth_phenology(simulation, thresholds = c(0.1, 0.5, 0.9), onset = 0.1,
+                 cessation = 0.9, methods = "gompertz")[, c("key", "onset",
+                                                             "cessation", "duration")]
+```
+
+If sampling ended before growth was completed, the values describe only the
+observed part of the season. For the curves with an upper asymptote the
+column `share_of_asymptote` shows how much of the expected final size was
+reached. In the second tree the Gompertz curve was still increasing at the end
+of sampling:
+
+```{r}
+phenology[phenology$method == "gompertz", c("key", "total", "asymptote",
+                                             "share_of_asymptote")]
+```
+
+The daily growth rates can be plotted:
+
+```{r}
+plot(simulation, type = "rate")
+```
+
+## Cross-validation of the fitting methods
+
+The RMSE from `summary()` is calculated on the same measurements that were
+used for fitting. Flexible methods, such as GAM and neural networks, follow
+the measurements more closely and therefore look better, even where they only
+follow the measurement error. `growth_cv()` leaves out one sampling date at a
+time, fits the curve to the other dates and predicts the measurement that was
+left out.
+
+```{r}
+validation <- growth_cv(simulation, seed = 1)
+validation
+```
+
+`RMSE_cv` is the error of these predictions. The table shows the mean errors
+and the number of series for which each method is the best according to both
+criteria. The values for each series are in the element `summary`:
+
+```{r}
+validation$summary
+```
+
+```{r}
+plot(validation)
+```
+
+For long series, such as daily dendrometer data, use a smaller number of
+folds, for example `growth_cv(simulation, k = 10)`.
+
+## Uncertainty
+
+`growth_boot()` resamples the measurements of each series, refits the curve
+and repeats this `n_boot` times. The percentiles of the refitted curves give
+the confidence band, and the percentiles of their phenology give the
+confidence intervals. A small number of replicates is used here to keep the
+vignette fast; use at least a few hundred in practice.
+
+```{r}
+uncertainty <- growth_boot(simulation, n_boot = 60,
+                           keys = "PCAB_XYLEM_PAN_2011_1",
+                           methods = c("gompertz", "gam"),
+                           seed = 1, progress = FALSE)
+
+plot(uncertainty)
+```
+
+```{r}
+intervals <- uncertainty$phenology
+intervals[intervals$variable %in% c("onset", "cessation", "duration", "doy_max_rate"), ]
+```
+
+With `type = "residual"` the differences between the measurements and the
+fitted values are resampled instead of the measurements, which keeps all
+sampling dates in each replicate.

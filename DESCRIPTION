@@ -1,9 +1,7 @@
 Package: rTG
 Type: Package
 Title: Methods to Analyse Seasonal Radial Tree Growth Data
-Version: 1.0.4
-Author: Jernej Jevsenak [aut, cre]
-Maintainer: Jernej Jevsenak <jernej.jevsenak@gmail.com>
+Version: 1.1.0
 Authors@R: person(given = "Jernej",
                     family = "Jevsenak",
                     role = c("aut", "cre"),
@@ -14,16 +12,21 @@ Description: Methods for comparing different regression algorithms for
     usually used to analyse xylem and phloem data, i.e., Gompertz function, 
     Double Gompertz function, General Additive Models (GAMs); and an algorithm 
     newly introduced to the field, i.e., Bayesian Regularised Neural Networks 
-    (brnn). The core function of the package is XPSgrowth(), while the results 
-    can be interpreted using implemented generic S3 methods, such as plot() and 
-    summary().
+    (brnn). Logistic, Richards and Weibull functions, monotone splines and 
+    hierarchical models for series with several trees are also available. The 
+    core function of the package is XPSgrowth(), while the results can be 
+    interpreted using implemented generic S3 methods, such as plot() and 
+    summary(), and analysed further with functions for growth phenology, 
+    cross-validation of the fitting methods and bootstrap uncertainty.
 License: GPL-3
 Encoding: UTF-8
 LazyData: true
-Suggests: testthat (>= 3.0.0)
-Imports: ggplot2(>= 2.2.0), mgcv (>= 1.8-34), knitr(>= 1.19),
-    dplyr(>= 0.1.0), magrittr(>= 1.5), methods
-Depends: R(>= 3.5), brnn(>= 0.6), minpack.lm (>= 1.2-4)
+Depends: R (>= 3.5)
+Imports: brnn (>= 0.6), dplyr (>= 1.0.0), ggplot2 (>= 3.0.0), magrittr (>=
+    1.5), methods, mgcv (>= 1.8-34), minpack.lm (>= 1.2-4), nlme, scam,
+    stats, utils
+Suggests: knitr, rmarkdown, testthat (>= 3.0.0)
+VignetteBuilder: knitr
 URL: https://github.com/jernejjevsenak/rTG
 BugReports: https://github.com/jernejjevsenak/rTG/issues
 NeedsCompilation: no

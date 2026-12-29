@@ -6,5 +6,7 @@
 ^CRAN-RELEASE$
 ^revdep$
 ^\.travis\.yml$
-^README\.md$
-^README-.*\.png$
+^README\.Rmd$
+^CRAN-SUBMISSION$
+^\.positai$
+^\.claude$

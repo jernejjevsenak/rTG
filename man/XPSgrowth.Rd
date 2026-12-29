@@ -12,7 +12,7 @@ XPSgrowth(
   fitting_method = c("gompertz", "GAM", "brnn", "double_gompertz"),
   ID_vars = NULL,
   fitted_save = FALSE,
-  add_zeros = TRUE,
+  add_zeros = "auto",
   add_zeros_before = "min",
   post_process = TRUE,
   unified_parameters = FALSE,
@@ -36,7 +36,17 @@ XPSgrowth(
   d_gom_b1_range = seq(0, 5, by = 0.001),
   d_gom_b2_range = seq(0, 10, by = 0.1),
   d_gom_k1_range = seq(0, 1, by = 0.001),
-  d_gom_k2_range = seq(0, 1, by = 0.001)
+  d_gom_k2_range = seq(0, 1, by = 0.001),
+  add_zeros_threshold = 0.01,
+  tree_var = NULL,
+  custom_formula = NULL,
+  custom_start = NULL,
+  d_gom_best_of = 10,
+  mixed_random = "a",
+  keep_models = TRUE,
+  seed = NULL,
+  fitted_save_dir = NULL,
+  progress = TRUE
 )
 }
 \arguments{
@@ -47,15 +57,19 @@ columns doy and width}
 for the selected methods}
 
 \item{search_initial_gom}{logical, should the algorithm to search initial
-Gompertz parameters be applied? This argument also overwrites manually
-defined Gompertz parameter values}
+Gompertz parameters be applied? The search is used for each series where
+the manually defined Gompertz parameter values do not result in a fit (or
+are not given), and the values found by the search then replace them}
 
 \item{search_initial_double_gom}{logical, should the algorithm to search
-initial parameters for double Gompertz function be applied? This argument
-also overwrites manually defined parameter values for double Gompertz}
+initial parameters for double Gompertz function be applied? The search is
+used for each series where the manually defined parameter values for double
+Gompertz do not result in a fit (or are not given), and the values found by
+the search then replace them}
 
 \item{fitting_method}{vector of one or more methods to be compared:
-"gompertz", "double_gompertz", "gam", "brnn"}
+"gompertz", "double_gompertz", "gam", "brnn", "scam", "richards",
+"logistic", "weibull", "custom", "hgam", "mixed_gompertz". See Details.}
 
 \item{ID_vars}{character vector of variables which indicate column names of
 ID variables}
@@ -63,12 +77,15 @@ ID variables}
 \item{fitted_save}{logical, should the fitted curves be saved in current
 working directory?}
 
-\item{add_zeros}{logical, should zero observations at the beginning of
-growing season be added?}
+\item{add_zeros}{should zero observations at the beginning of growing season
+be added? "auto" (default) adds them only to the series whose first
+measurement is zero or close to zero, "always" (or TRUE) adds them to all
+series and "never" (or FALSE) to none. See Details.}
 
 \item{add_zeros_before}{if 'min' (character) then zeros will be added prior
 to the first observation in each year. Alternatively, users can specify
-absolute doy prior which zeros will be added.}
+absolute doy prior which zeros will be added. No zeros are added to a
+series that starts on the first day of the year.}
 
 \item{post_process}{logical, should the post-process algorithm be applied?}
 
@@ -130,23 +147,134 @@ values for the 'b2' parameter within the double Gompertz function.}
 values for the 'k1' parameter within the double Gompertz function.}
 
 \item{d_gom_k2_range}{A numerical vector representing the range of potential
-values for the 'k2' parameter within the double Gompertz function.}
+values for the 'k2' parameter within the double Gompertz function. In the
+search for the initial parameters of the double Gompertz function, random
+combinations of the values from the six ranges are tested.}
+
+\item{add_zeros_threshold}{numeric, used with add_zeros = "auto": zeros are
+added to a series if its first measurement is not larger than this share of
+the largest measurement of the series. The default is 0.01.}
+
+\item{tree_var}{character, the name of the column in data_trees which
+identifies the trees within a series. It is required by the hierarchical
+methods "hgam" and "mixed_gompertz" and must not be one of the ID
+variables. If it is given, zero observations are added for each tree
+separately.}
+
+\item{custom_formula}{a formula for the fitting method "custom", with width
+as the response and doy as the independent variable, e.g.
+\code{width ~ a * (1 - exp(-k * doy))^3}}
+
+\item{custom_start}{a named list or vector with the starting values of the
+parameters in 'custom_formula'}
+
+\item{d_gom_best_of}{positive integer. When random combinations of the
+values from the 'd_gom_..._range' arguments are tested (see Details), they
+are tested until this number of fits is collected, and the fit with the
+lowest residual sum of squares is selected. The default is 10.}
+
+\item{mixed_random}{character vector with the parameters of the Gompertz
+function ("a", "b", "k") that vary among trees in the method
+"mixed_gompertz". The default is "a".}
+
+\item{keep_models}{logical, should the fitted model objects be returned in
+the element 'models' of the output? The default is TRUE. Use FALSE for
+large data sets to save memory.}
+
+\item{seed}{an optional integer. If given, set.seed(seed) is called at the
+start, so the results of the methods that use random numbers ("brnn", and
+"double_gompertz" when random initial values are needed) can be
+reproduced.}
+
+\item{fitted_save_dir}{character, the folder in which the plots are saved
+if fitted_save = TRUE. The default is the current working directory.}
+
+\item{progress}{logical, should the progress bar be shown? The default is
+TRUE.}
 }
 \value{
-a list with the following elements:
+a list of class 'xpsg' with the following elements:
 \enumerate{
  \item $fitted - a data frame with fitted values
- \item $gompertz_initial_parameters - a data frame that contains a curated selection of initial parameter values for the Gompertz function.
+ \item $gompertz_initial_parameters - a data frame with the initial parameter values for the Gompertz function, for the series where they were calculated from the data or found by the search.
+ \item $gompertz_initial_parameters_errors - the series for which the Gompertz function could not be fitted.
  \item $gompertz_model_parameters - a data frame with final model coefficients for the Gompertz function.
- \item $gompertz_initial_parameters_errors - a data frame with unsuccessful cases of Gompertz grid search.
- \item $double_gompertz_initial_parameters - a data frame that contains a curated selection of initial parameter values for the double Gompertz function.
- \item $double_gompertz_initial_parameters_errors - a data frame with unsuccessful cases of double Gompertz grid search.
- \item $doble_gompertz_model_parameters - a data frame with final model coefficients for the double Gompertz function.
+ \item $double_gompertz_initial_parameters - a data frame with the initial parameter values for the double Gompertz function, for the series where they were found by the search.
+ \item $double_gompertz_initial_parameters_errors - the series for which the double Gompertz function could not be fitted.
+ \item $double_gompertz_model_parameters - a data frame with final model coefficients for the double Gompertz function.
+ \item $failed - a data frame with the series (key) that could not be fitted, the fitting method and the reason.
+ \item $daily - a data frame with the fitted curves with one value per day (width_pred) and the daily increment (rate). It is used by \code{\link{growth_phenology}}, \code{predict} and \code{plot}.
+ \item $parameters - a data frame with the parameters and their standard errors for all parametric methods, in long format.
+ \item $models - the fitted model objects, a list with one element for each method, which is a list with one model for each series.
+ \item $tree_effects - the deviations of the trees from the common curve for the method "mixed_gompertz".
+ \item $daily_trees - the daily curves of the trees for the hierarchical methods.
+ \item $data - the data used for fitting, with the added zeros.
+ \item $settings - the arguments of the function, used by \code{\link{growth_cv}} and \code{\link{growth_boot}}.
 }
 }
 \description{
 XylemPhloemSeasonalGrowth: This Function fits and compares the selected
 methods for modeling seasonal xylem and phloem data.
+}
+\details{
+Each series, i.e. each combination of the ID variables, is fitted
+separately with each of the selected methods. A series that cannot be
+fitted with one of the methods does not stop the calculation: it is
+skipped, a warning is given at the end, and the series is listed in the
+element \code{failed} of the output.
+
+\strong{Fitting methods}
+\itemize{
+ \item "gompertz": \code{width = a * exp(-exp(b - k * doy))}
+ \item "double_gompertz": \code{width = a1 * exp(-b1 * exp(-k1 * doy)) + a2
+ * exp(-b2 * exp(-k2 * doy))}, see \code{\link{double_gompertz}}. Note that
+ b1 and b2 correspond to exp(b) of the Gompertz function. The model is
+ fitted with log(b1) and log(b2), the reported values are transformed back.
+ \item "logistic": \code{width = a / (1 + exp(-k * (doy - t0)))}
+ \item "richards": \code{width = a * (1 + nu * exp(-k * (doy - t0)))^(-1 /
+ nu)}
+ \item "weibull": \code{width = a * (1 - exp(-(doy / b)^c))}
+ \item "custom": the function given in the argument 'custom_formula'
+ \item "gam": General Additive Model with a P-spline
+ \item "scam": monotone increasing P-spline (shape constrained additive
+ model), which uses the parameter gam_k
+ \item "brnn": Bayesian Regularised Neural Network
+ \item "hgam" and "mixed_gompertz": hierarchical models for series that
+ consist of several trees, see the argument 'tree_var'. One curve is fitted
+ for the whole series, together with the deviations of individual trees. In
+ "hgam" each tree has its own smooth deviation from the common GAM curve,
+ "mixed_gompertz" is a Gompertz function with random effects of trees.
+}
+
+\strong{Initial parameter values}. The Gompertz function is first fitted
+with the manually defined parameters, if they are given. If this does not
+result in a fit and 'search_initial_gom' is TRUE, the initial values are
+calculated from the data, and only if this fails, the grid of values from
+the arguments 'gom_a_range', 'gom_b_range' and 'gom_k_range' is searched.
+For the double Gompertz function the search starts from several sets of
+initial values derived from the Gompertz function (the curve is split into
+two components) and selects the fit with the lowest residual sum of
+squares. The asymptotes and rates of the two components (a1, a2, k1, k2)
+are not allowed to be negative. If the second component does not improve
+the fit, the double Gompertz function reduces to the Gompertz function and
+a2 is 0. Random combinations of the values in the 'd_gom_..._range'
+arguments are tested only if the Gompertz function cannot be fitted
+either. The logistic, Richards and Weibull functions always use initial
+values calculated from the data.
+
+\strong{Zero observations}. With add_zeros = "auto" (default) zeros are
+added before the first measurement only for the series whose first
+measurement is zero or close to zero (see 'add_zeros_threshold'). For
+other series growth has started before the first sampling, or the tissue
+is present all year (e.g. phloem), so zeros before the first measurement
+would not describe the data. Use add_zeros = "always" (or TRUE) to add the
+zeros to all series, which was the behaviour of rTG 1.0.5 and earlier
+versions.
+
+The numerical thresholds used to discard straight-line fits and in the
+post-process algorithm are relative to the size of the fitted curve, so the
+results do not depend on the unit of width (e.g. micrometres or
+millimetres).
 }
 \examples{
 library(rTG)
@@ -169,22 +297,18 @@ simulation_1a <- XPSgrowth(data_trees = data_trees,
      add_zeros_before = 'min',
      post_process = TRUE)
 
-\dontrun{
-#' # 1b Example on double Gompertz function
+# 1b Example on Gompertz and double Gompertz function. No parameter
+# values are needed, the initial values are calculated from the data
 simulation_1b <- XPSgrowth(data_trees = data_trees,
-     parameters = parameters,
      ID_vars = c("Species", "Tissue", "Site", "Year"),
-     fitting_method = c("double_gompertz"),
-     fitted_save = FALSE,
-     search_initial_double_gom = TRUE,
-     add_zeros = TRUE)
+     fitting_method = c("gompertz", "double_gompertz"),
+     seed = 1)
 
- plot(simulation_1b)
+simulation_1b
+plot(simulation_1b)
 
 # Obtain model parameters
-simulation_1b$double_gompertz_model_parameters
-
-}
+simulation_1b$parameters
 
 # 2 Example on dendrometer data
 data("data_dendrometers")
@@ -197,4 +321,9 @@ simulation_2 <- XPSgrowth(data_dendrometers, unified_parameters = TRUE,
                   post_process = TRUE)
 
 plot(simulation_2)
+}
+\seealso{
+\code{\link{growth_phenology}}, \code{\link{growth_cv}},
+\code{\link{growth_boot}}, \code{\link{prepare_growth_data}},
+\code{\link{plot.xpsg}}, \code{\link{summary.xpsg}}
 }

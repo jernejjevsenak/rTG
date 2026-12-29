@@ -1,13 +1,13 @@
 #' data_trees
 #'
-#' A dataset with intra-seasonal radial tree growth data. It was collected in
-#' three different years, at three sites, each with six trees. Please see
-#' references for details.
+#' A dataset with intra-seasonal radial tree growth data of three tree species.
+#' It was collected at two sites in two different years, each species with six
+#' trees. Please see references for details.
 #'
 #' @format A data frame with 945 rows and 7 variables:
 #' \describe{
 #'   \item{Tissue}{XYLEM or PHLOEM}
-#'   \item{Species}{Fagus sylvatica (FASY), Picea abies (PIAB), Quercus pubescens (QUPE)}
+#'   \item{Species}{Fagus sylvatica (FASY), Picea abies (PCAB), Quercus pubescens (QUPU)}
 #'   \item{Site}{Panska reka (PAN), Karst (KRAS)}
 #'   \item{Year}{2011, 2017}
 #'   \item{Tree}{Tree ID indicators ranging from 1 to 6}
@@ -26,5 +26,4 @@
 #' Growing season and radial growth predicted for Fagus sylvatica under climate
 #' change. Clim. Change 153, 181-197.
 #'
-#' @export
 "data_trees"

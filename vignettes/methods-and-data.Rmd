@@ -1,0 +1,196 @@
+---
+title: "Fitting methods, hierarchical models and data with dates"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Fitting methods, hierarchical models and data with dates}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5)
+```
+
+```{r setup}
+library(rTG)
+data(data_trees)
+
+ID <- c("Species", "Tissue", "Site", "Year", "Tree")
+```
+
+## Growth functions
+
+Besides the Gompertz function, `XPSgrowth()` fits the logistic, Richards and
+Weibull functions. Their starting values are calculated from the data.
+
+| method | function |
+|:-------|:---------|
+| `"gompertz"` | `a * exp(-exp(b - k * doy))` |
+| `"logistic"` | `a / (1 + exp(-k * (doy - t0)))` |
+| `"richards"` | `a * (1 + nu * exp(-k * (doy - t0)))^(-1 / nu)` |
+| `"weibull"` | `a * (1 - exp(-(doy / b)^c))` |
+| `"double_gompertz"` | `a1 * exp(-b1 * exp(-k1 * doy)) + a2 * exp(-b2 * exp(-k2 * doy))` |
+
+```{r}
+one_tree <- data_trees[data_trees$Species == "PCAB" & data_trees$Tissue == "XYLEM" &
+                         data_trees$Tree == "3", ]
+
+curves <- XPSgrowth(one_tree, ID_vars = ID,
+                    fitting_method = c("gompertz", "logistic", "richards", "weibull"),
+                    progress = FALSE)
+
+plot(curves)
+summary(curves)
+```
+
+The parameters and their standard errors are in one table for all methods:
+
+```{r}
+curves$parameters[, c("method", "parameter", "estimate", "std_error")]
+```
+
+### Your own function
+
+Any other function can be fitted with the method `"custom"`. The formula must
+have `width` on the left side and use `doy`, and the starting values of its
+parameters are given in `custom_start`.
+
+```{r}
+own <- XPSgrowth(one_tree, ID_vars = ID, fitting_method = "custom",
+                 custom_formula = width ~ a * (1 - exp(-k * doy))^m,
+                 custom_start = list(a = 100, k = 0.02, m = 20),
+                 progress = FALSE)
+
+own$parameters[, c("parameter", "estimate", "std_error")]
+```
+
+### Double Gompertz function
+
+The double Gompertz function is the sum of two Gompertz functions and can
+describe growth with two periods of faster growth. Its starting values are
+derived from the Gompertz function by splitting the curve into two
+components, and the best of several fits is selected. No random numbers are
+used, so the result is always the same. If the second component does not
+improve the fit, the function reduces to the Gompertz function and `a2` is 0.
+
+```{r}
+beech <- data_trees[data_trees$Species == "FASY" & data_trees$Tissue == "XYLEM" &
+                      data_trees$Tree == "1", ]
+
+double <- XPSgrowth(beech, ID_vars = ID,
+                    fitting_method = c("gompertz", "double_gompertz"),
+                    progress = FALSE)
+
+plot(double)
+double$double_gompertz_model_parameters
+```
+
+## Monotone spline
+
+The GAM and the neural network can decrease during the season, which a
+cumulative growth curve should not do. For these two methods the post-process
+algorithm corrects such parts of the curve. The method `"scam"` is a spline
+that cannot decrease, so no correction is needed. It uses the setting `gam_k`.
+
+```{r}
+splines <- XPSgrowth(one_tree, ID_vars = ID, fitting_method = c("gam", "scam"),
+                     unified_parameters = TRUE, gam_k = 10, gam_sp = 0.5,
+                     progress = FALSE)
+
+plot(splines)
+```
+
+## Hierarchical models: several trees in one series
+
+When the trees of a site are fitted together, one curve describes the whole
+series and the differences among trees are treated as error. The hierarchical
+methods estimate the common curve and the deviations of individual trees at
+the same time. They need the column that identifies the trees (`tree_var`),
+which must not be one of the ID variables.
+
+* `"hgam"`: a common GAM curve and a smooth deviation for each tree,
+* `"mixed_gompertz"`: a Gompertz function in which the selected parameters
+  (`mixed_random`, by default the asymptote `a`) vary among trees.
+
+```{r}
+spruce <- data_trees[data_trees$Species == "PCAB" & data_trees$Tissue == "XYLEM", ]
+
+hierarchical <- XPSgrowth(spruce,
+                          ID_vars = c("Species", "Tissue", "Site", "Year"),
+                          tree_var = "Tree",
+                          fitting_method = c("gam", "hgam", "mixed_gompertz"),
+                          unified_parameters = TRUE, gam_k = 10, gam_sp = 0.5,
+                          progress = FALSE)
+
+summary(hierarchical)
+```
+
+The RMSE of the hierarchical methods is lower, because their fitted values
+are the curves of individual trees. The plot shows the common curves:
+
+```{r}
+plot(hierarchical)
+```
+
+The curves of the trees are in the element `daily_trees`, the fitted values
+for the trees (`width_pred`) and for the whole series (`width_pred_group`) in
+`fitted`, and the deviations of the trees in the mixed Gompertz function in
+`tree_effects`:
+
+```{r}
+hierarchical$tree_effects
+```
+
+`growth_phenology()` uses the common curve of the series. Cross-validation
+and bootstrap are not available for the hierarchical methods.
+
+## Data with dates and sub-daily measurements
+
+`XPSgrowth()` needs the day of the year. `prepare_growth_data()` calculates it
+from dates or date-times and can aggregate sub-daily measurements to one
+value per day. The example simulates hourly dendrometer measurements of one
+tree and uses the daily maximum.
+
+```{r}
+set.seed(1)
+
+hourly <- data.frame(tree = "T1",
+                     time = seq(as.POSIXct("2021-03-01 00:00", tz = "UTC"),
+                                by = "hour", length.out = 24 * 200))
+
+day <- as.numeric(format(hourly$time, "%j")) +
+  as.numeric(format(hourly$time, "%H")) / 24
+
+hourly$width <- 1.8 * exp(-exp(6 - 0.045 * day)) + 0.03 * sin(2 * pi * day) +
+  rnorm(nrow(hourly), 0, 0.01)
+
+daily <- prepare_growth_data(hourly, date_var = "time", aggregate = "max")
+head(daily)
+
+dendrometer <- XPSgrowth(daily, ID_vars = c("tree", "season"),
+                         fitting_method = c("gompertz", "scam"),
+                         progress = FALSE)
+
+plot(dendrometer)
+growth_phenology(dendrometer)[, c("key", "method", "onset", "cessation",
+                                  "doy_max_rate")]
+```
+
+With `aggregate = "none"` the measurements keep their time of the day as a
+fraction of the day, and can be fitted directly.
+
+### Seasons that cross the New Year
+
+In the Southern Hemisphere the growing season starts in one calendar year and
+ends in the next. With `season_start` the days are counted from the selected
+day, and each season gets its own label.
+
+```{r}
+south <- data.frame(tree = "T1",
+                    date = as.Date(c("2019-08-15", "2019-10-01", "2019-12-31",
+                                     "2020-01-01", "2020-03-15")),
+                    width = c(0, 120, 610, 615, 900))
+
+prepare_growth_data(south, date_var = "date", season_start = "07-01")
+```

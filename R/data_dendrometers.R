@@ -13,5 +13,4 @@
 #'   \item{width}{width expressed in relative terms}
 #' }
 #' @source Data belongs to Sergio Rossi
-#' @export
 "data_dendrometers"

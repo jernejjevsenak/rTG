@@ -1,0 +1,172 @@
+---
+title: "Getting started with rTG"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with rTG}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5)
+```
+
+rTG (radial Tree Growth) fits curves to measurements of seasonal radial
+growth, such as the width or the number of cells of the developing xylem and
+phloem measured on microcores, or dendrometer measurements. This vignette
+shows the basic workflow. The other two vignettes describe growth phenology,
+cross-validation and uncertainty, and the additional fitting methods and
+data with dates.
+
+```{r setup}
+library(rTG)
+```
+
+## Data
+
+The data are in the long format. Each row is one measurement, with the day of
+the year in the column `doy`, the measurement in the column `width`, and one
+or more ID variables.
+
+```{r}
+data(data_trees)
+head(data_trees)
+```
+
+A *series* is one combination of the ID variables, and each series gets its
+own curve. With the five ID variables below, a series is one tissue of one
+tree in one year. If `Tree` is left out, the trees of a site are fitted
+together with one curve.
+
+## Fitting
+
+`XPSgrowth()` fits the selected methods to each series. No starting values
+are needed for the Gompertz function, they are calculated from the data. The
+GAM and the neural network need their settings (`gam_k`, `gam_sp`,
+`brnn_neurons`), which are here the same for all series
+(`unified_parameters = TRUE`). The neural network uses random numbers, so
+`seed` makes the result reproducible.
+
+```{r}
+spruce <- data_trees[data_trees$Species == "PCAB" & data_trees$Tissue == "XYLEM", ]
+
+simulation <- XPSgrowth(spruce,
+                        ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                        fitting_method = c("gompertz", "gam", "brnn"),
+                        unified_parameters = TRUE,
+                        gam_k = 10, gam_sp = 0.5, brnn_neurons = 3,
+                        seed = 1, progress = FALSE)
+
+simulation
+```
+
+The plot shows the measurements and the fitted curves of each series. The
+zero observations which were added before the first measurement are shown as
+lighter points.
+
+```{r}
+plot(simulation)
+```
+
+`summary()` gives the root mean square error (RMSE) of each method for each
+series, calculated on the measurements.
+
+```{r}
+head(summary(simulation))
+```
+
+## The output
+
+The output is a list. The most useful elements are:
+
+* `fitted`: the data with the fitted values (`width_pred`) for each method,
+* `daily`: the fitted curves with one value for each day and the daily
+  increment (`rate`),
+* `parameters`: the parameters of the parametric methods with their standard
+  errors,
+* `models`: the fitted model objects,
+* `failed`: the series which could not be fitted.
+
+```{r}
+head(simulation$parameters)
+head(simulation$daily)
+```
+
+`predict()` returns the daily curves, or the values for selected days.
+
+```{r}
+predict(simulation, doy = c(120, 180, 240), keys = "PCAB_XYLEM_PAN_2011_1",
+        methods = "gompertz")
+```
+
+## Settings for each series
+
+Instead of the same settings for all series, a table with one row for each
+series can be used. The package includes such a table for `data_trees`.
+
+```{r}
+data(parameters)
+head(parameters)
+
+simulation_2 <- XPSgrowth(spruce, parameters = parameters,
+                          ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                          fitting_method = c("gam", "brnn"),
+                          seed = 1, progress = FALSE)
+```
+
+## Zero observations before the first measurement
+
+GAM and neural networks are flexible and need observations at the beginning
+of the season to stay at zero before growth starts. With the default
+`add_zeros = "auto"`, zeros are added to a series only if its first
+measurement is zero or close to zero. If the first measurement is already
+larger, growth has started before the first sampling, or the tissue is present
+all year (phloem), and zeros just before the first measurement would not
+describe the data.
+
+In the xylem of beech (FASY) the first measurement is zero, in pubescent oak
+(QUPU) it is not:
+
+```{r}
+two_series <- data_trees[data_trees$Tissue == "XYLEM" & data_trees$Tree == "1" &
+                           data_trees$Species %in% c("FASY", "QUPU"), ]
+
+simulation_3 <- XPSgrowth(two_series,
+                          ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                          fitting_method = "gam", unified_parameters = TRUE,
+                          gam_k = 10, gam_sp = 0.5, progress = FALSE)
+
+simulation_3$settings$zeros_added
+plot(simulation_3)
+```
+
+Use `add_zeros = "always"` (or `TRUE`) to add the zeros to all series, which
+was the behaviour of rTG 1.0.5 and earlier versions, and `"never"` (or
+`FALSE`) for none. The argument `add_zeros_threshold` defines what is close to
+zero.
+
+## Series that cannot be fitted
+
+A series that cannot be fitted with one of the methods does not stop the
+calculation. It is skipped, reported with a warning and listed in the element
+`failed`.
+
+```{r, warning = TRUE}
+no_growth <- spruce[spruce$Tree == "2", ]
+no_growth$width <- 0
+
+simulation_4 <- XPSgrowth(rbind(spruce[spruce$Tree == "1", ], no_growth),
+                          ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                          fitting_method = c("gompertz", "gam"),
+                          unified_parameters = TRUE, gam_k = 10, gam_sp = 0.5,
+                          progress = FALSE)
+
+simulation_4$failed
+```
+
+## Citation
+
+```{r}
+citation("rTG")
+```

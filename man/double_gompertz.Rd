@@ -22,9 +22,12 @@ double_gompertz(x, a1, b1, k1, a2, b2, k2)
 \item{k2}{parameter k2}
 }
 \value{
-a nls object with the function fit
+a numeric vector with the values of the double Gompertz function
 }
 \description{
-A method to fit the double Gompertz function
+The double Gompertz function, i.e. the sum of two Gompertz functions:
+\code{a1 * exp(-b1 * exp(-k1 * x)) + a2 * exp(-b2 * exp(-k2 * x))}. It is
+used by \code{\link{XPSgrowth}} when the fitting method 'double_gompertz'
+is selected.
 }
 \keyword{internal}
