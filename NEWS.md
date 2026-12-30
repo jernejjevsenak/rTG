@@ -1,3 +1,11 @@
+# rTG 1.1.1
+* double Gompertz function: a component has to take at least three sampling intervals to grow from 5 % to 95 % of its size (new argument d_gom_min_intervals). In rTG 1.1.0, which selected the fit with the lowest residual sum of squares without this limit, one component was completed within a week in 6 of the 36 example series, which gave unrealistic growth rates. With the limit the cross-validated error is lower for the example data
+* growth_phenology(): if growth had started before the first sampling, the days for the shares that were already reached on the first observed day (e.g. the onset of growth) and the duration are now NA. rTG 1.1.0 returned the first observed day instead. The new column share_at_start shows how much of the seasonal growth was already present on the first observed day
+* growth_phenology(): doy_max_rate is NA if the largest increment is on the first or on the last observed day, because growth may have been faster outside the observed period
+* growth_boot() and growth_cv(): a refit of the Gompertz function that does not succeed no longer starts the grid search for the initial parameters, which could take minutes for each replicate
+* growth_boot(): no confidence interval is given for a phenological variable that is NA for the fitted curve, and the new column n shows in how many replicates the variable was known
+* "mixed_gompertz": a model that did not converge is no longer returned as if it had. The table tree_effects has the same columns for all series
+
 # rTG 1.1.0
 
 ## Changes that affect results

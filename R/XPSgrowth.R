@@ -42,9 +42,11 @@
 #' initial values derived from the Gompertz function (the curve is split into
 #' two components) and selects the fit with the lowest residual sum of
 #' squares. The asymptotes and rates of the two components (a1, a2, k1, k2)
-#' are not allowed to be negative. If the second component does not improve
-#' the fit, the double Gompertz function reduces to the Gompertz function and
-#' a2 is 0. Random combinations of the values in the 'd_gom_..._range'
+#' are not allowed to be negative, and the rates have an upper limit (see
+#' 'd_gom_min_intervals'), because a component that is completed between two
+#' sampling dates follows the noise in the data. If the second component does
+#' not improve the fit, the double Gompertz function reduces to the Gompertz
+#' function and a2 is 0. Random combinations of the values in the 'd_gom_..._range'
 #' arguments are tested only if the Gompertz function cannot be fitted
 #' either. The logistic, Richards and Weibull functions always use initial
 #' values calculated from the data.
@@ -149,9 +151,16 @@
 #' values from the 'd_gom_..._range' arguments are tested (see Details), they
 #' are tested until this number of fits is collected, and the fit with the
 #' lowest residual sum of squares is selected. The default is 10.
+#' @param d_gom_min_intervals non-negative number. Each component of the double
+#' Gompertz function has to take at least this number of sampling intervals
+#' (the median time between two sampling dates of the series) to grow from
+#' 5 \% to 95 \% of its size. The default is 3, i.e. three weeks for weekly
+#' samples. Use 0 for no limit.
 #' @param mixed_random character vector with the parameters of the Gompertz
 #' function ("a", "b", "k") that vary among trees in the method
-#' "mixed_gompertz". The default is "a".
+#' "mixed_gompertz". The default is "a". If the model with several varying
+#' parameters cannot be fitted to a series, only the asymptote a varies and
+#' the deviations of the other parameters are NA in 'tree_effects'.
 #' @param keep_models logical, should the fitted model objects be returned in
 #' the element 'models' of the output? The default is TRUE. Use FALSE for
 #' large data sets to save memory.
@@ -265,6 +274,7 @@ XPSgrowth <- function(data_trees, parameters = NULL,
                  custom_formula = NULL,
                  custom_start = NULL,
                  d_gom_best_of = 10,
+                 d_gom_min_intervals = 3,
                  mixed_random = "a",
                  keep_models = TRUE,
                  seed = NULL,
@@ -384,6 +394,11 @@ XPSgrowth <- function(data_trees, parameters = NULL,
   if (!(is.numeric(d_gom_best_of) && length(d_gom_best_of) == 1 &&
         !is.na(d_gom_best_of) && d_gom_best_of >= 1)){
     stop("d_gom_best_of should be a positive integer")
+  }
+
+  if (!(is.numeric(d_gom_min_intervals) && length(d_gom_min_intervals) == 1 &&
+        !is.na(d_gom_min_intervals) && d_gom_min_intervals >= 0)){
+    stop("d_gom_min_intervals should be a non-negative number")
   }
 
   # add_zeros: TRUE and FALSE have the same meaning as in the previous versions
@@ -585,6 +600,7 @@ XPSgrowth <- function(data_trees, parameters = NULL,
                    search_initial_gom = search_initial_gom,
                    search_initial_double_gom = search_initial_double_gom,
                    d_gom_best_of = d_gom_best_of,
+                   d_gom_min_intervals = d_gom_min_intervals,
                    mixed_random = mixed_random,
                    custom_formula = custom_formula,
                    custom_start = custom_start,

@@ -46,12 +46,34 @@ phenology[, c("key", "method", "total", "onset", "cessation", "duration",
               "max_rate", "doy_max_rate", "doy_50")]
 ```
 
+The dates differ among the methods, most of all the onset and cessation, so
+compare only curves fitted with the same method and settings. A spline with few
+basis functions smooths the beginning of the season and gives a too early
+onset; a larger `gam_k`, e.g. 20, reduces this.
+
 The shares that define the onset and cessation can be changed:
 
 ```{r}
 growth_phenology(simulation, thresholds = c(0.1, 0.5, 0.9), onset = 0.1,
                  cessation = 0.9, methods = "gompertz")[, c("key", "onset",
                                                              "cessation", "duration")]
+```
+
+If growth had started before the first sampling, its onset is not known. This
+is the case for the xylem of pubescent oak in the example data: at the first
+sampling (day 87) the ring was already well developed. The onset and the
+duration are then `NA`, and `share_at_start` shows how much of the seasonal
+growth was already present on the first observed day.
+
+```{r}
+oak <- data_trees[data_trees$Species == "QUPU" & data_trees$Tissue == "XYLEM" &
+                    data_trees$Tree %in% c("1", "2", "3"), ]
+
+oak_fit <- XPSgrowth(oak, ID_vars = c("Species", "Tissue", "Site", "Year", "Tree"),
+                     fitting_method = "gompertz", progress = FALSE)
+
+growth_phenology(oak_fit)[, c("key", "share_at_start", "onset", "doy_25",
+                              "doy_50", "cessation", "duration")]
 ```
 
 If sampling ended before growth was completed, the values describe only the
@@ -96,6 +118,11 @@ validation$summary
 ```{r}
 plot(validation)
 ```
+
+When the first or the last sampling date is left out, the curve has to be
+extrapolated, and these errors can be much larger than those within the
+season. The element `predictions` has the prediction for each measurement, so
+the RMSE can also be calculated without these two dates.
 
 For long series, such as daily dendrometer data, use a smaller number of
 folds, for example `growth_cv(simulation, k = 10)`.

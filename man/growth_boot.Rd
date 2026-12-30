@@ -59,8 +59,10 @@ a list of class 'xpsg_boot' with the elements:
 \enumerate{
  \item $bands - a data frame with the fitted curve (width_pred) and the
  lower and upper limit of the confidence band for each day
- \item $phenology - a data frame with the estimate and the lower and upper
- limit of the confidence interval for each phenological variable
+ \item $phenology - a data frame with the estimate, the lower and upper
+ limit of the confidence interval and the number of replicates (n) in which
+ the value was known, for each phenological variable. See
+ \code{\link{growth_phenology}} for the values that are not known (NA)
  \item $replicates - the number of successful replicates for each series
  and method
  \item $data - the data of the selected series

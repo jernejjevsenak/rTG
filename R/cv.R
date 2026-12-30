@@ -15,6 +15,11 @@
 #' measurements are left out. The hierarchical methods ("hgam" and
 #' "mixed_gompertz") are not cross-validated.
 #'
+#' When the first or the last sampling date is left out, the curve has to be
+#' extrapolated to predict it, and these errors can be much larger than the
+#' errors within the season. Use the element 'predictions' to calculate the
+#' RMSE without them.
+#'
 #' The default is to leave out one sampling date at a time. For long series,
 #' e.g. daily dendrometer data, this takes long and the neighbouring days
 #' carry almost the same information, so k-fold cross-validation with a
@@ -204,12 +209,14 @@ growth_cv <- function(object, k = NULL, keys = NULL, methods = NULL,
     stop("There are no fitted series for the selected keys and methods")
   }
 
+  # The refits start from the parameters of the model fitted to all data and
+  # from values calculated from the data. The grid search of the Gompertz
+  # function is not used: it has more than 30,000 combinations and would take
+  # minutes for each refit that cannot be fitted
   settings <- object$settings
   settings$fitting_method <- unique(tasks$method)
-
-  # the search algorithms are available if the refit from the parameters of
-  # the full model fails
   settings <- .make_grids(settings)
+  settings$gom_grid <- NULL
 
   list(table = tasks, settings = settings)
 }
@@ -221,6 +228,16 @@ growth_cv <- function(object, k = NULL, keys = NULL, methods = NULL,
   parameters <- object$settings$parameters
 
   temp_parameters <- as.list(parameters[parameters$key == key, , drop = FALSE][1, ])
+
+  if (method == "double_gompertz"){
+
+    series_data <- object$data[object$data$key == key &
+                                 object$data$note == "raw measurement", ]
+
+    temp_parameters[[".max_rate"]] <-
+      .double_gompertz_max_rate(series_data$doy,
+                                object$settings$d_gom_min_intervals)
+  }
 
   full_fit <- object$parameters
 

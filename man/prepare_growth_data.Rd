@@ -60,6 +60,11 @@ If 'aggregate' is "none", measurements with the time of the day get a
 fractional doy (e.g. 1.5 for noon of the first day). Otherwise the
 measurements of each day are aggregated with the selected function, e.g.
 "max" for the daily maximum of dendrometer measurements.
+
+The growth curves start at zero. Dendrometer measurements with another
+starting value should therefore be expressed as the difference from the
+first value of the season before they are used in
+\code{\link{XPSgrowth}}.
 }
 \examples{
 # hourly measurements of two months, aggregated to the daily maximum

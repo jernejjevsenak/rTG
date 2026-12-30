@@ -71,8 +71,11 @@ The double Gompertz function is the sum of two Gompertz functions and can
 describe growth with two periods of faster growth. Its starting values are
 derived from the Gompertz function by splitting the curve into two
 components, and the best of several fits is selected. No random numbers are
-used, so the result is always the same. If the second component does not
-improve the fit, the function reduces to the Gompertz function and `a2` is 0.
+used, so the result is always the same. Each component has to take at least
+three sampling intervals to develop (`d_gom_min_intervals`), because a faster
+component would only follow the noise between two sampling dates. If the second
+component does not improve the fit, the function reduces to the Gompertz
+function and `a2` is 0.
 
 ```{r}
 beech <- data_trees[data_trees$Species == "FASY" & data_trees$Tissue == "XYLEM" &
@@ -170,12 +173,18 @@ head(daily)
 
 dendrometer <- XPSgrowth(daily, ID_vars = c("tree", "season"),
                          fitting_method = c("gompertz", "scam"),
+                         unified_parameters = TRUE, gam_k = 30,
                          progress = FALSE)
 
 plot(dendrometer)
 growth_phenology(dendrometer)[, c("key", "method", "onset", "cessation",
                                   "doy_max_rate")]
 ```
+
+Daily data need a more flexible spline than weekly samples, so `gam_k` is
+larger here. The growth curves start at zero. If the dendrometer measurements
+start at another value, subtract the first value of each tree and season before
+fitting.
 
 With `aggregate = "none"` the measurements keep their time of the day as a
 fraction of the day, and can be fitted directly.

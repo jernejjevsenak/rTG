@@ -18,6 +18,11 @@
 #' measurements of each day are aggregated with the selected function, e.g.
 #' "max" for the daily maximum of dendrometer measurements.
 #'
+#' The growth curves start at zero. Dendrometer measurements with another
+#' starting value should therefore be expressed as the difference from the
+#' first value of the season before they are used in
+#' \code{\link{XPSgrowth}}.
+#'
 #' @param data a data frame with a column of dates or date-times, a column
 #' with the measurements and ID variables
 #' @param date_var character, the name of the column with dates (class Date,

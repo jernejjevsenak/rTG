@@ -1,7 +1,7 @@
 Package: rTG
 Type: Package
 Title: Methods to Analyse Seasonal Radial Tree Growth Data
-Version: 1.1.0
+Version: 1.1.1
 Authors@R: person(given = "Jernej",
                     family = "Jevsenak",
                     role = c("aut", "cre"),

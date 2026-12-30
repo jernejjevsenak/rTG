@@ -48,8 +48,10 @@
 #' \enumerate{
 #'  \item $bands - a data frame with the fitted curve (width_pred) and the
 #'  lower and upper limit of the confidence band for each day
-#'  \item $phenology - a data frame with the estimate and the lower and upper
-#'  limit of the confidence interval for each phenological variable
+#'  \item $phenology - a data frame with the estimate, the lower and upper
+#'  limit of the confidence interval and the number of replicates (n) in which
+#'  the value was known, for each phenological variable. See
+#'  \code{\link{growth_phenology}} for the values that are not known (NA)
 #'  \item $replicates - the number of successful replicates for each series
 #'  and method
 #'  \item $data - the data of the selected series
@@ -144,13 +146,14 @@ growth_boot <- function(object, n_boot = 200, type = c("case", "residual"),
 
       if (type == "case"){
 
-        boot_data <- series_data[c(other_rows, sample(raw_rows, replace = TRUE)), ]
+        new_rows <- raw_rows[sample.int(length(raw_rows), replace = TRUE)]
+        boot_data <- series_data[c(other_rows, new_rows), ]
 
       } else {
 
         boot_data <- series_data
         boot_data$width[raw_rows] <- fitted_values[raw_rows] +
-          sample(residuals, replace = TRUE)
+          residuals[sample.int(length(residuals), replace = TRUE)]
       }
 
       temp_result <- .fit_series(method,
@@ -190,10 +193,14 @@ growth_boot <- function(object, n_boot = 200, type = c("case", "residual"),
 
     limits <- apply(boot_phenology, 2, quantile_or_na)
 
+    # no interval for the variables that are not known for the fitted curve
+    limits[, is.na(estimate)] <- NA_real_
+
     list_phenology[[j]] <- data.frame(key = i, method = method,
                                       variable = names(estimate),
                                       estimate = as.numeric(estimate),
                                       lower = limits[1, ], upper = limits[2, ],
+                                      n = colSums(!is.na(boot_phenology)),
                                       stringsAsFactors = FALSE)
 
     list_replicates[[j]] <- data.frame(key = i, method = method,

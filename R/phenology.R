@@ -15,9 +15,25 @@
 #' cessation are the days on which the shares given by the arguments 'onset'
 #' and 'cessation' are reached, and duration is the difference between them.
 #'
-#' The maximum growth rate is the largest daily increment of the fitted curve.
-#' The first increase from zero is not considered, because it can be a
-#' consequence of the post-process algorithm and not of growth.
+#' If growth had started before the first sampling, some of the shares were
+#' already reached on the first observed day. The days for these shares are
+#' not known and are NA, and so is the duration if this applies to the onset.
+#' The column share_at_start shows how much of the seasonal growth was already
+#' present on the first observed day: it is 0 for a season that was sampled
+#' from the beginning.
+#'
+#' The maximum growth rate is the largest daily increment of the fitted curve
+#' in the observed period. The first increase from zero is not considered,
+#' because it can be a consequence of the post-process algorithm and not of
+#' growth. If the largest increment is on the first or on the last observed
+#' day, growth may have been faster outside the observed period, so
+#' doy_max_rate is NA.
+#'
+#' The dates depend on the fitting method, especially the onset and cessation
+#' of growth, so compare only curves fitted with the same method and settings.
+#' Splines with few basis functions ("gam" and "scam" with a small gam_k)
+#' smooth the beginning of the season and give a too early onset; a larger
+#' gam_k (e.g. 20) reduces this.
 #'
 #' If the measurements end before growth is completed, the values describe
 #' the growth in the observed period only. For the methods with an upper
@@ -41,8 +57,8 @@
 #' @return a data frame with one row for each series and fitting method, and
 #' the columns: the ID variables, key, method, total (seasonal growth), onset,
 #' cessation, duration (days), max_rate (the largest daily increment),
-#' doy_max_rate, one column for each threshold (e.g. doy_50), asymptote and
-#' share_of_asymptote.
+#' doy_max_rate, one column for each threshold (e.g. doy_50), share_at_start,
+#' asymptote and share_of_asymptote.
 #'
 #' @seealso \code{\link{growth_boot}} for the uncertainty of these values
 #'
@@ -92,8 +108,11 @@ growth_phenology <- function(object,
 
   out <- lapply(groups, function(x){
 
+    total <- max(x$width_pred)
+
     data.frame(x[1, id_columns, drop = FALSE],
                t(.phenology_curve(x$doy, x$width_pred, thresholds, onset, cessation)),
+               share_at_start = ifelse(total > 0, x$width_pred[1] / total, NA_real_),
                row.names = NULL, stringsAsFactors = FALSE)
   })
 
@@ -183,7 +202,13 @@ growth_phenology <- function(object,
   out[["cessation"]] <- days[2]
   out[["duration"]] <- days[2] - days[1]
   out[["max_rate"]] <- rate[j]
-  out[["doy_max_rate"]] <- (doy[j] + doy[j + 1]) / 2
+
+  # the largest increment at the edge of the observed period does not show
+  # when growth was the fastest
+  if (j > 1 & j < n - 1){
+    out[["doy_max_rate"]] <- (doy[j] + doy[j + 1]) / 2
+  }
+
   out[threshold_names] <- days[-c(1, 2)]
 
   out

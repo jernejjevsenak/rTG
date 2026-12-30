@@ -15,15 +15,20 @@
 # nls() or nlsLM() which returns NULL instead of an error, and also NULL if
 # the fitted curve is a straight line
 .try_nls <- function(formula, temp_data, start, use_lm = FALSE,
-                     lower = NULL, maxiter = 1000){
+                     lower = NULL, upper = NULL, maxiter = 1000){
 
   fit <- NULL
 
   if (use_lm == TRUE & !is.null(lower)){
 
+    # the initial values must be inside the limits
+    lower <- lower[names(start)]
+    upper <- if (is.null(upper)) rep(Inf, length(start)) else upper[names(start)]
+    start <- as.list(pmin(pmax(unlist(start), lower), upper))
+
     capture.output(fit <- try(suppressWarnings(
       nlsLM(formula, data = temp_data, start = start,
-            lower = lower[names(start)],
+            lower = lower, upper = upper,
             control = nls.lm.control(maxiter = maxiter))), silent = TRUE))
 
   } else if (use_lm == TRUE){
@@ -241,7 +246,7 @@
   # 3 The search over the grid of initial values
   par_grid <- settings$gom_grid
 
-  for (ii in seq_len(nrow(par_grid))){
+  for (ii in seq_len(NROW(par_grid))){
 
     start <- list(a = par_grid$gom_a[ii], b = par_grid$gom_b[ii],
                   k = par_grid$gom_k[ii])
@@ -260,16 +265,45 @@
 # double Gompertz
 # ---------------------------------------------------------------------------
 
+# The largest rate (k1, k2) of a component of the double Gompertz function. A
+# component needs 4.07 / k days to grow from 5 % to 95 % of its final size
+# (4.07 = log(log(20)) - log(log(20 / 19))). This has to take at least
+# d_gom_min_intervals sampling intervals. A faster component is only a jump
+# between two sampling dates, and its rate cannot be estimated from the data.
+.double_gompertz_max_rate <- function(doy, min_intervals){
+
+  dates <- sort(unique(doy))
+
+  if (length(dates) < 2 || min_intervals <= 0){
+    return(Inf)
+  }
+
+  (log(log(20)) - log(log(20 / 19))) /
+    (min_intervals * stats::median(diff(dates)))
+}
+
 # The model is fitted with the logarithms of b1 and b2 (lb1, lb2), because b1
 # and b2 can take extremely large values. The reported values are transformed
 # back, so they correspond to the function double_gompertz(). The asymptotes
-# (a1, a2) and the rates (k1, k2) of the two components cannot be negative.
+# (a1, a2) and the rates (k1, k2) of the two components cannot be negative, and
+# the rates have an upper limit.
 .fit_double_gompertz <- function(temp_data, pars, settings){
 
   dg_formula <- width ~ a1 * exp(-exp(lb1 - k1 * doy)) +
     a2 * exp(-exp(lb2 - k2 * doy))
 
+  # the refits use the limit of the complete series
+  max_rate <- pars[[".max_rate"]]
+
+  if (is.null(max_rate)){
+    max_rate <- .double_gompertz_max_rate(
+      temp_data$doy[temp_data$note == "raw measurement"],
+      settings$d_gom_min_intervals)
+  }
+
   dg_lower <- c(a1 = 0, a2 = 0, lb1 = -Inf, lb2 = -Inf, k1 = 0, k2 = 0)
+  dg_upper <- c(a1 = Inf, a2 = Inf, lb1 = Inf, lb2 = Inf,
+                k1 = max_rate, k2 = max_rate)
 
   to_internal <- function(x){
 
@@ -305,7 +339,7 @@
   if (!is.null(start)){
 
     fit <- .try_nls(dg_formula, temp_data, to_internal(start), use_lm = TRUE,
-                    lower = dg_lower)
+                    lower = dg_lower, upper = dg_upper)
 
     if (!is.null(fit)){
       return(finish(fit, "manual", to_internal(start)))
@@ -320,7 +354,7 @@
   if (!anyNA(manual)){
 
     fit <- .try_nls(dg_formula, temp_data, to_internal(manual), use_lm = TRUE,
-                    lower = dg_lower)
+                    lower = dg_lower, upper = dg_upper)
 
     if (!is.null(fit)){
       return(finish(fit, "manual", to_internal(manual)))
@@ -362,7 +396,7 @@
                            k1 = rate, k2 = rate)
 
           fit_dg <- .try_nls(dg_formula, temp_data, start_dg, use_lm = TRUE,
-                             lower = dg_lower, maxiter = 200)
+                             lower = dg_lower, upper = dg_upper, maxiter = 200)
 
           if (!is.null(fit_dg)){
             candidates[[length(candidates) + 1]] <- list(fit = fit_dg, start = start_dg)
@@ -375,8 +409,19 @@
   }
 
   # 2b If the second component does not improve the fit, its parameters can
-  # not be estimated and none of the fits above succeeds. The double Gompertz
-  # function then reduces to the Gompertz function (a2 = 0)
+  # not be estimated and none of the fits above succeeds, or they are not better
+  # than the Gompertz function. The double Gompertz function then reduces to the
+  # Gompertz function (a2 = 0)
+  rss_of <- function(fit){sum(stats::residuals(fit)^2)}
+
+  if (!is.null(gompertz_fit)){
+
+    not_better <- vapply(candidates, function(x){
+      rss_of(x$fit) >= rss_of(gompertz_fit)}, logical(1))
+
+    candidates <- candidates[!not_better]
+  }
+
   if (length(candidates) < 1 & !is.null(gompertz_fit)){
 
     cf <- coef(gompertz_fit)
@@ -399,14 +444,14 @@
 
     par_grid <- settings$dg_grid
 
-    for (ii in seq_len(min(nrow(par_grid), 2000))){
+    for (ii in seq_len(min(NROW(par_grid), 2000))){
 
       start_dg <- to_internal(c(a1 = par_grid$d_gom_a1[ii], a2 = par_grid$d_gom_a2[ii],
                                 b1 = par_grid$d_gom_b1[ii], b2 = par_grid$d_gom_b2[ii],
                                 k1 = par_grid$d_gom_k1[ii], k2 = par_grid$d_gom_k2[ii]))
 
       fit_dg <- .try_nls(dg_formula, temp_data, start_dg, use_lm = TRUE,
-                         lower = dg_lower, maxiter = 200)
+                         lower = dg_lower, upper = dg_upper, maxiter = 200)
 
       if (!is.null(fit_dg)){
         candidates[[length(candidates) + 1]] <- list(fit = fit_dg, start = start_dg)
@@ -422,7 +467,7 @@
     return(NULL)
   }
 
-  rss <- vapply(candidates, function(x){sum(stats::residuals(x$fit)^2)}, numeric(1))
+  rss <- vapply(candidates, function(x){rss_of(x$fit)}, numeric(1))
   best <- candidates[[which.min(rss)]]
 
   finish(best$fit, "search", best$start)
@@ -640,7 +685,7 @@
       groups = ~ rtg_tree,
       start = start,
       control = nlme::nlmeControl(maxIter = 200, pnlsMaxIter = 30,
-                                  msMaxIter = 200, returnObject = TRUE))),
+                                  msMaxIter = 200))),
       silent = TRUE)
 
     if (!inherits(fit, "try-error")){
@@ -660,13 +705,25 @@
     se <- rep(NA_real_, length(cf))
   }
 
-  tree_effects <- nlme::ranef(fit)
-  tree_effects <- data.frame(tree = rownames(tree_effects), tree_effects,
-                             row.names = NULL, stringsAsFactors = FALSE)
+  tree_effects <- .tree_effects_table(nlme::ranef(fit), settings$mixed_random)
 
   list(model = fit, source = pooled$source, start = pooled$start,
        coef = cf, se = stats::setNames(as.numeric(se), names(cf)),
        asymptote = cf[["a"]], tree_effects = tree_effects)
+}
+
+# The deviations of the trees as a data frame with the same columns for all
+# series. A deviation is NA if the simplest model (random asymptote) was used
+# instead of the selected one.
+.tree_effects_table <- function(effects, mixed_random){
+
+  for (name in setdiff(mixed_random, colnames(effects))){
+    effects[[name]] <- NA_real_
+  }
+
+  data.frame(tree = rownames(effects),
+             effects[, mixed_random, drop = FALSE],
+             row.names = NULL, stringsAsFactors = FALSE)
 }
 
 # ---------------------------------------------------------------------------

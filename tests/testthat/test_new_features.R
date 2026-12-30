@@ -70,8 +70,10 @@ test_that("the double Gompertz function reduces to Gompertz if the second compon
   # for this series the second component can not be estimated
   temp_data <- select_trees("FASY", "PHLOEM", "3")
 
+  # (without the limit on the rate of the components)
   simulation <- quiet_fit(temp_data, ID_vars = ID_trees,
-                          fitting_method = c("gompertz", "double_gompertz"))
+                          fitting_method = c("gompertz", "double_gompertz"),
+                          d_gom_min_intervals = 0)
 
   expect_equal(nrow(simulation$failed), 0)
 
@@ -91,6 +93,52 @@ test_that("the double Gompertz function reduces to Gompertz if the second compon
   expect_equal(double_gompertz(x$doy, a1 = cf$a1, b1 = cf$b1, k1 = cf$k1,
                                a2 = cf$a2, b2 = cf$b2, k2 = cf$k2),
                x$width_pred, tolerance = 1e-6)
+})
+
+test_that("the components of the double Gompertz function are not faster than the sampling", {
+
+  # weekly samples: at least 21 days from 5 % to 95 %
+  max_rate <- rTG:::.double_gompertz_max_rate(seq(80, 283, by = 7), 3)
+  growth_days <- (log(-log(0.05)) - log(-log(0.95))) / max_rate
+
+  expect_equal(growth_days, 21)
+  expect_equal(rTG:::.double_gompertz_max_rate(c(80, 80, 87, 87), 3), max_rate)
+  expect_equal(rTG:::.double_gompertz_max_rate(seq(80, 283, by = 7), 0), Inf)
+
+  # in rTG 1.1.0 one component of these two series was a jump between two dates
+  temp_data <- rbind(select_trees("PCAB", "XYLEM", c("3", "6")),
+                     select_trees("QUPU", "XYLEM", "5"))
+
+  simulation <- quiet_fit(temp_data, ID_vars = ID_trees,
+                          fitting_method = c("gompertz", "double_gompertz"))
+
+  cf <- simulation$double_gompertz_model_parameters
+
+  for (i in cf$ID){
+
+    dates <- simulation$data$doy[simulation$data$key == i &
+                                   simulation$data$note == "raw measurement"]
+    limit <- rTG:::.double_gompertz_max_rate(dates, 3)
+
+    expect_true(all(unlist(cf[cf$ID == i, c("k1", "k2")]) <= limit * 1.000001))
+  }
+
+  # still not worse than the Gompertz function
+  s1 <- as.data.frame(summary(simulation, include_added_zeros = TRUE))
+  expect_true(all(s1$RMSE[s1$method == "double_gompertz"] <=
+                    s1$RMSE[s1$method == "gompertz"] * 1.0001))
+
+  # the limit can be changed, and refits use the limit of the complete series
+  no_limit <- quiet_fit(temp_data, ID_vars = ID_trees, d_gom_min_intervals = 0,
+                        fitting_method = "double_gompertz")
+  expect_gt(max(growth_phenology(no_limit)$max_rate),
+            max(growth_phenology(simulation, methods = "double_gompertz")$max_rate))
+
+  temp_parameters <- rTG:::.refit_parameters(simulation, cf$ID[1], "double_gompertz")
+  expect_equal(temp_parameters$.max_rate, max_rate, tolerance = 0.01)
+
+  expect_error(quiet_fit(temp_data, ID_vars = ID_trees, d_gom_min_intervals = -1,
+                         fitting_method = "double_gompertz"), "d_gom_min_intervals")
 })
 
 test_that("zero observations are added only where the first measurement is close to zero", {
@@ -533,4 +581,103 @@ test_that("prepare_growth_data() converts dates to the day of the season", {
 
   expect_equal(unique(simulation$fitted$key), "T1_2020")
   expect_equal(simulation$gompertz_model_parameters$a, 2, tolerance = 1e-4)
+})
+
+test_that("growth_phenology() does not invent days before the first sampling", {
+
+  # a known Gompertz function, sampled from day 130, when 1 % of the seasonal
+  # growth was already reached
+  doy <- seq(130, 300, by = 5)
+  temp_data <- data.frame(tree = "A", doy = doy,
+                          width = 100 * exp(-exp(8 - 0.05 * doy)))
+  share_at_start <- temp_data$width[1] / max(temp_data$width)
+
+  expect_gt(share_at_start, 0.01)
+
+  simulation <- quiet_fit(temp_data, ID_vars = "tree", fitting_method = "gompertz")
+  phenology <- growth_phenology(simulation, thresholds = c(0.005, 0.01, 0.5, 0.95),
+                                onset = 0.01)
+
+  # shares that were reached before the first sampling
+  expect_true(is.na(phenology$doy_0.5))
+  expect_true(is.na(phenology$doy_1))
+  expect_true(is.na(phenology$onset))
+  expect_true(is.na(phenology$duration))
+  expect_equal(phenology$share_at_start, share_at_start, tolerance = 1e-6)
+
+  # the other values are not affected
+  day_of_share <- function(p){(8 - log(-log(p * max(temp_data$width) / 100))) / 0.05}
+  expect_equal(phenology$doy_50, day_of_share(0.5), tolerance = 1e-3)
+  expect_equal(phenology$cessation, day_of_share(0.95), tolerance = 1e-3)
+  expect_equal(phenology$doy_max_rate, 160, tolerance = 0.01)
+
+  # the oak xylem was already growing at the first sampling, the spruce not
+  temp_data <- rbind(select_trees("QUPU", "XYLEM", "1"),
+                     select_trees("PCAB", "XYLEM", "1"))
+  simulation <- quiet_fit(temp_data, ID_vars = ID_trees,
+                          fitting_method = c("gompertz", "gam"),
+                          unified_parameters = TRUE, gam_k = 10, gam_sp = 0.5)
+  phenology <- growth_phenology(simulation)
+  oak <- phenology$Species == "QUPU"
+
+  expect_true(all(is.na(phenology$onset[oak])))
+  expect_true(all(phenology$share_at_start[oak] > 0.05))
+  expect_false(anyNA(phenology$onset[!oak]))
+  expect_true(all(phenology$share_at_start[!oak] < 0.01))
+  expect_false(anyNA(phenology$cessation))
+
+  # the largest increment on the first or on the last observed day
+  curve_1 <- rTG:::.phenology_curve(1:6, c(1, 5, 8, 10, 11, 11.5), 0.5, 0.05, 0.95)
+  curve_2 <- rTG:::.phenology_curve(1:6, c(0, 0.5, 1, 2, 4, 9), 0.5, 0.05, 0.95)
+  curve_3 <- rTG:::.phenology_curve(1:6, c(0, 1, 2, 6, 7, 7.5), 0.5, 0.05, 0.95)
+
+  expect_true(is.na(curve_1[["doy_max_rate"]]))
+  expect_equal(curve_1[["max_rate"]], 4)
+  expect_true(is.na(curve_2[["doy_max_rate"]]))
+  expect_equal(curve_3[["doy_max_rate"]], 3.5)
+})
+
+test_that("growth_boot() handles unknown days and refits that fail", {
+
+  # the onset of the oak is not known, so there is no interval for it
+  simulation <- quiet_fit(select_trees("QUPU", "XYLEM", "1"), ID_vars = ID_trees,
+                          fitting_method = "gam", unified_parameters = TRUE,
+                          gam_k = 10, gam_sp = 0.5)
+
+  uncertainty <- growth_boot(simulation, n_boot = 10, seed = 1, progress = FALSE)
+  phenology <- uncertainty$phenology
+  onset <- phenology[phenology$variable == "onset", ]
+  half <- phenology[phenology$variable == "doy_50", ]
+
+  expect_true(all(is.na(c(onset$estimate, onset$lower, onset$upper))))
+  expect_false(anyNA(c(half$estimate, half$lower, half$upper)))
+  expect_equal(half$n, 10)
+
+  # some replicates of this series cannot be fitted. In rTG 1.1.0 each of them
+  # started a search over more than 30,000 initial values
+  simulation <- quiet_fit(select_trees("FASY", "XYLEM", "6"), ID_vars = ID_trees,
+                          fitting_method = "gompertz")
+
+  tasks <- rTG:::.refit_tasks(simulation, NULL, NULL)
+  expect_null(tasks$settings$gom_grid)
+
+  uncertainty <- growth_boot(simulation, n_boot = 20, seed = 1, progress = FALSE)
+  expect_gt(uncertainty$replicates$n_fitted, 5)
+})
+
+test_that("the table of tree effects has the same columns for all series", {
+
+  effects <- data.frame(a = c(1, -1), row.names = c("T1", "T2"))
+  effects <- rTG:::.tree_effects_table(effects, c("a", "k"))
+
+  expect_equal(colnames(effects), c("tree", "a", "k"))
+  expect_equal(effects$tree, c("T1", "T2"))
+  expect_true(all(is.na(effects$k)))
+
+  temp_data <- data_trees[data_trees$Species == "PCAB" & data_trees$Tissue == "XYLEM", ]
+  simulation <- quiet_fit(temp_data, ID_vars = c("Species", "Tissue", "Site", "Year"),
+                          tree_var = "Tree", fitting_method = "mixed_gompertz",
+                          mixed_random = c("a", "k"))
+
+  expect_equal(colnames(simulation$tree_effects), c("key", "method", "tree", "a", "k"))
 })

@@ -339,17 +339,15 @@
   invisible(TRUE)
 }
 
-# The first (interpolated) day on which the curve reaches the target value
+# The first (interpolated) day on which the curve reaches the target value. The
+# day is not known (NA) if the curve is at or above this value already on its
+# first day, because the value was reached before the observed period.
 .day_of_value <- function(doy, pred, target){
 
   j <- which(pred >= target)[1]
 
-  if (is.na(j)){
+  if (is.na(j) || j == 1){
     return(NA_real_)
-  }
-
-  if (j == 1){
-    return(doy[1])
   }
 
   if (pred[j] == pred[j - 1]){

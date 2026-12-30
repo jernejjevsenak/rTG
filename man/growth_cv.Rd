@@ -65,6 +65,11 @@ observations added at the beginning of the season stay in the data, only
 measurements are left out. The hierarchical methods ("hgam" and
 "mixed_gompertz") are not cross-validated.
 
+When the first or the last sampling date is left out, the curve has to be
+extrapolated to predict it, and these errors can be much larger than the
+errors within the season. Use the element 'predictions' to calculate the
+RMSE without them.
+
 The default is to leave out one sampling date at a time. For long series,
 e.g. daily dendrometer data, this takes long and the neighbouring days
 carry almost the same information, so k-fold cross-validation with a
