@@ -31,9 +31,6 @@
 #'
 #' The dates depend on the fitting method, especially the onset and cessation
 #' of growth, so compare only curves fitted with the same method and settings.
-#' Splines with few basis functions ("gam" and "scam" with a small gam_k)
-#' smooth the beginning of the season and give a too early onset; a larger
-#' gam_k (e.g. 20) reduces this.
 #'
 #' If the measurements end before growth is completed, the values describe
 #' the growth in the observed period only. For the methods with an upper

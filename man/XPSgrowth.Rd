@@ -43,6 +43,7 @@ XPSgrowth(
   custom_start = NULL,
   d_gom_best_of = 10,
   d_gom_min_intervals = 3,
+  richards_max_nu = 3,
   mixed_random = "a",
   keep_models = TRUE,
   seed = NULL,
@@ -180,6 +181,13 @@ Gompertz function has to take at least this number of sampling intervals
 5 \% to 95 \% of its size. The default is 3, i.e. three weeks for weekly
 samples. Use 0 for no limit.}
 
+\item{richards_max_nu}{number not lower than 1, the upper limit of the shape
+parameter nu of the Richards function. With the default (3) growth is
+fastest when 37 \% (nu close to 0) to 63 \% (nu = 3) of the final size is
+reached. With a much larger nu the curve rises exponentially and stops
+abruptly. The standard error of nu is NA if nu is at the limit. Use Inf for
+no limit.}
+
 \item{mixed_random}{character vector with the parameters of the Gompertz
 function ("a", "b", "k") that vary among trees in the method
 "mixed_gompertz". The default is "a". If the model with several varying
@@ -271,7 +279,8 @@ not improve the fit, the double Gompertz function reduces to the Gompertz
 function and a2 is 0. Random combinations of the values in the 'd_gom_..._range'
 arguments are tested only if the Gompertz function cannot be fitted
 either. The logistic, Richards and Weibull functions always use initial
-values calculated from the data.
+values calculated from the data. The shape parameter nu of the Richards
+function has an upper limit (argument 'richards_max_nu').
 
 \strong{Zero observations}. With add_zeros = "auto" (default) zeros are
 added before the first measurement only for the series whose first
@@ -279,7 +288,7 @@ measurement is zero or close to zero (see 'add_zeros_threshold'). For
 other series growth has started before the first sampling, or the tissue
 is present all year (e.g. phloem), so zeros before the first measurement
 would not describe the data. Use add_zeros = "always" (or TRUE) to add the
-zeros to all series, which was the behaviour of rTG 1.0.5 and earlier
+zeros to all series, which was the behaviour of rTG 1.0.4 and earlier
 versions.
 
 The numerical thresholds used to discard straight-line fits and in the

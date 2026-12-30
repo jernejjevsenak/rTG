@@ -215,27 +215,33 @@ test_that("add_zeros = TRUE works for a series that starts on the first day", {
                c(0, 0, 0, 0, 1, 2))
 })
 
-test_that("the post-process algorithm works when the curve decreases at the start", {
+test_that("the post-process algorithm gives a curve that does not decrease", {
 
-  # the first prediction is above the average and the curve decreases
-  temp_data <- data.frame(doy = 1:8,
-                          width_pred = c(5, 4, 3, 2, 3, 6, 7, 6.5))
-
-  for (always_loop in c(TRUE, FALSE)){
-
-    processed <- rTG:::.post_process_curve(temp_data, avg_fit = mean(temp_data$width_pred),
-                                           tol = 0.0001, always_loop = always_loop)
-
-    expect_equal(processed$width_pred, c(5, 0, 0, 0, 3, 6, 7, 7))
-    expect_equal(colnames(processed), colnames(temp_data))
+  post_process <- function(pred, ...){
+    rTG:::.post_process_curve(data.frame(doy = seq_along(pred), width_pred = pred),
+                              avg_fit = mean(pred), ...)$width_pred
   }
 
-  # negative predictions at the beginning of the season
-  temp_data$width_pred <- c(0.5, -1, -0.5, 1, 3, 6, 7, 8)
-  processed <- rTG:::.post_process_curve(temp_data, avg_fit = mean(temp_data$width_pred),
-                                         tol = 0.0001)
+  # small decreasing values at the beginning of the season are set to zero
+  expect_equal(post_process(c(0.4, 0.3, 0.2, 1, 3, 6, 7, 7)), c(0, 0, 0, 1, 3, 6, 7, 7))
 
-  expect_equal(processed$width_pred, c(0, 0, 0, 1, 3, 6, 7, 8))
+  # but not if the series does not start close to zero
+  expect_equal(post_process(c(0.4, 0.3, 0.2, 1, 3, 6, 7, 7), zero_share = 0.01),
+               c(0.4, 0.4, 0.4, 1, 3, 6, 7, 7))
+  expect_equal(post_process(c(5, 4, 3, 2, 3, 6, 7, 6.5)), c(5, 5, 5, 5, 5, 6, 7, 7))
+
+  # negative predictions at the beginning of the season
+  expect_equal(post_process(c(0.5, -1, -0.5, 1, 3, 6, 7, 8)), c(0, 0, 0, 1, 3, 6, 7, 8))
+
+  # a decrease at the end of the season, also below the average. In the previous
+  # versions the last values were set to zero
+  expect_equal(post_process(c(0, 2, 6, 9, 10, 8, 4, 3)), c(0, 2, 6, 9, 10, 10, 10, 10))
+
+  # two periods of growth, the first one stays below the average
+  expect_equal(post_process(c(0, 1, 3, 2.5, 2.6, 8, 10, 10)), c(0, 1, 3, 3, 3, 8, 10, 10))
+
+  # nothing to correct
+  expect_equal(post_process(c(0, 1, 2, 4)), c(0, 1, 2, 4))
 
   # a series with such a curve, fitted with brnn (failed in rTG 1.0.4)
   set.seed(3)
@@ -320,4 +326,58 @@ test_that("the citation of the package is correct", {
   expect_equal(rTG_citation$title,
                "Modelling seasonal dynamics of secondary growth in R")
   expect_equal(rTG_citation$doi, "10.1111/ecog.06030")
+})
+
+test_that("fitted curves of the example data do not decrease", {
+
+  # in rTG 1.1.1 the brnn curve of the oak xylem of tree 4 was zero from day 247
+  simulation <- quiet_fit(data_trees[data_trees$Species == "QUPU", ], ID_vars = ID_trees,
+                          fitting_method = c("gam", "brnn"), unified_parameters = TRUE,
+                          gam_k = 20, gam_sp = 0.5, brnn_neurons = 3, seed = 1)
+
+  for (x in list(simulation$fitted, simulation$daily)){
+
+    decrease <- tapply(x$width_pred, paste(x$key, x$method), function(z){min(diff(z))})
+    expect_true(all(decrease >= 0))
+  }
+
+  # a quarter of the phloem of tree 6 was present at the first sampling. In rTG
+  # 1.1.1 the gam curve was zero on the first four sampling dates
+  expect_false(any(simulation$settings$starts_at_zero))
+
+  x <- simulation$fitted[simulation$fitted$key == "QUPU_PHLOEM_KRAS_2017_6" &
+                           simulation$fitted$method == "gam", ]
+  expect_gt(min(x$width_pred), 0)
+
+  phenology <- growth_phenology(simulation, keys = "QUPU_PHLOEM_KRAS_2017_6",
+                                methods = "gam")
+  expect_true(is.na(phenology$onset))
+  expect_gt(phenology$share_at_start, 0.1)
+})
+
+test_that("doy and width can be arrays, e.g. the result of tapply() or scale()", {
+
+  data(data_dendrometers)
+  season <- data_dendrometers[data_dendrometers$doy >= 140 & data_dendrometers$doy <= 300 &
+                                data_dendrometers$species == "Black spruce", ]
+
+  first_week <- season[season$doy < 147, ]
+  start <- tapply(first_week$width, first_week$tree, mean)
+
+  plain <- season
+  plain$width <- season$width - as.numeric(start)
+
+  arrays <- season
+  arrays$width <- season$width - start[season$tree]
+  expect_true(is.array(arrays$width))
+
+  fit <- function(x){
+    XPSgrowth(x, ID_vars = c("species", "tree"),
+              fitting_method = c("gompertz", "gam", "scam"), unified_parameters = TRUE,
+              gam_k = 20, gam_sp = 0.5, add_zeros = "never", progress = FALSE)
+  }
+
+  # rTG 1.1.0 to 1.1.2: "non-conformable arrays" for the method "scam"
+  expect_warning(from_arrays <- fit(arrays), NA)
+  expect_equal(from_arrays$fitted$width_pred, fit(plain)$fitted$width_pred)
 })

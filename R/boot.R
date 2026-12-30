@@ -158,7 +158,8 @@ growth_boot <- function(object, n_boot = 200, type = c("case", "residual"),
 
       temp_result <- .fit_series(method,
                                  list(data = boot_data,
-                                      zeros_added = settings$zeros_added[[i]]),
+                                      zeros_added = settings$zeros_added[[i]],
+                                      starts_at_zero = settings$starts_at_zero[[i]]),
                                  temp_parameters, settings,
                                  doy_range = range(curve$doy))
 

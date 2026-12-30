@@ -477,7 +477,17 @@
 # logistic, Richards, Weibull and user-defined functions
 # ---------------------------------------------------------------------------
 
+# log(1 + exp(z)) without overflow for large z
+.log1pexp <- function(z){
+
+  pmax(z, 0) + log1p(exp(-abs(z)))
+
+}
+
 .fit_curve <- function(method, temp_data, pars, settings){
+
+  lower <- NULL
+  upper <- NULL
 
   if (method == "logistic"){
 
@@ -488,8 +498,13 @@
 
   } else if (method == "richards"){
 
-    # nu is fitted on the logarithmic scale, so it stays positive
-    curve_formula <- width ~ a * (1 + exp(lnu) * exp(-k * (doy - t0)))^(-1 / exp(lnu))
+    # width = a * (1 + nu * exp(-k * (doy - t0)))^(-1 / nu), with nu on the
+    # logarithmic scale, so it stays positive, and written in a form that can
+    # not overflow. nu needs an upper limit: with a very large nu the curve
+    # rises exponentially and stops abruptly
+    curve_formula <- width ~ a * exp(-.log1pexp(lnu - k * (doy - t0)) / exp(lnu))
+    lower <- c(a = -Inf, k = -Inf, t0 = -Inf, lnu = -Inf)
+    upper <- c(a = Inf, k = Inf, t0 = Inf, lnu = log(settings$richards_max_nu))
 
     starts <- list()
     logistic_starts <- .logistic_starts(temp_data$doy, temp_data$width)
@@ -518,9 +533,11 @@
       c(a = x[["a"]], k = x[["k"]], t0 = x[["t0"]], nu = exp(x[["lnu"]]))
     }
 
+    # the standard error is not defined for nu at its upper limit
     se_reported <- function(se, cf){
+      at_limit <- cf[["lnu"]] > upper[["lnu"]] - 1e-6
       c(a = se[["a"]], k = se[["k"]], t0 = se[["t0"]],
-        nu = exp(cf[["lnu"]]) * se[["lnu"]])
+        nu = ifelse(at_limit, NA_real_, exp(cf[["lnu"]]) * se[["lnu"]]))
     }
 
   } else if (method == "weibull"){
@@ -556,7 +573,8 @@
 
   for (start in starts){
 
-    fit <- .try_nls(curve_formula, temp_data, start, use_lm = TRUE)
+    fit <- .try_nls(curve_formula, temp_data, start, use_lm = TRUE,
+                    lower = lower, upper = upper)
 
     if (!is.null(fit)){
 
@@ -841,8 +859,7 @@
 
   if (hier == FALSE){
 
-    pp <- .pp_apply(temp_data$doy, temp_data$width_pred, method,
-                    prep$zeros_added, settings$post_process)
+    pp <- .pp_apply(temp_data$doy, temp_data$width_pred, method, prep, settings)
 
     temp_data$width_pred <- pp$pred
 
@@ -852,8 +869,7 @@
 
       daily_pred <- .raw_predict(fit$model, method, grid)
 
-      daily_pred <- .pp_apply(grid, daily_pred, method, prep$zeros_added,
-                              settings$post_process, info = pp$info)$pred
+      daily_pred <- .pp_apply(grid, daily_pred, method, prep, settings, info = pp$info)$pred
     }
 
   } else {
@@ -863,8 +879,7 @@
     # the curve of the whole series
     daily_pred <- .raw_predict(fit$model, method, grid, tree_levels = tree_levels)
 
-    daily_pred <- .pp_apply(grid, daily_pred, method, prep$zeros_added,
-                            settings$post_process)$pred
+    daily_pred <- .pp_apply(grid, daily_pred, method, prep, settings)$pred
 
     temp_data$width_pred_group <- stats::approx(grid, daily_pred,
                                                 xout = temp_data$doy, rule = 2)$y
@@ -876,8 +891,7 @@
 
       rows <- which(temp_data$rtg_tree == tree)
 
-      pp <- .pp_apply(temp_data$doy[rows], temp_data$width_pred[rows], method,
-                      prep$zeros_added, settings$post_process)
+      pp <- .pp_apply(temp_data$doy[rows], temp_data$width_pred[rows], method, prep, settings)
 
       temp_data$width_pred[rows] <- pp$pred
 
@@ -887,8 +901,7 @@
       tree_pred <- .raw_predict(fit$model, method, tree_grid, tree = tree,
                                 tree_levels = tree_levels)
 
-      tree_pred <- .pp_apply(tree_grid, tree_pred, method, prep$zeros_added,
-                             settings$post_process, info = pp$info)$pred
+      tree_pred <- .pp_apply(tree_grid, tree_pred, method, prep, settings, info = pp$info)$pred
 
       daily_trees[[tree]] <- data.frame(tree = tree, doy = tree_grid,
                                         width_pred = tree_pred,

@@ -1,8 +1,8 @@
 ---
-title: "Fitting methods, hierarchical models and data with dates"
+title: "Fitting methods and hierarchical models"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Fitting methods, hierarchical models and data with dates}
+  %\VignetteIndexEntry{Fitting methods and hierarchical models}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -49,6 +49,42 @@ The parameters and their standard errors are in one table for all methods:
 ```{r}
 curves$parameters[, c("method", "parameter", "estimate", "std_error")]
 ```
+
+### What the parameters mean
+
+In all functions `a` is the final size that the curve would reach. It is larger
+than the size at the end of sampling if growth was not completed. The other
+parameters describe the timing and the rate of growth:
+
+| method | day of fastest growth | largest growth per day |
+|:-----------------------------|:----------------------------|:-----------------------------------|
+| `"gompertz"` | `b / k` | `a * k / exp(1)` |
+| `"logistic"` | `t0` | `a * k / 4` |
+| `"richards"` | `t0` | `a * k * (1 + nu)^(-(1 + nu) / nu)` |
+| `"weibull"` | `b * ((c - 1) / c)^(1 / c)` | |
+| `"double_gompertz"`, each component | `log(b1) / k1` | `a1 * k1 / exp(1)` |
+
+`growth_phenology()` gives the same values for all methods, also for those
+without parameters. It uses the difference between two days, so the day of
+fastest growth is rounded to half a day:
+
+```{r}
+p <- curves$parameters[curves$parameters$method == "gompertz", ]
+p <- setNames(p$estimate, p$parameter)
+
+c(day = p[["b"]] / p[["k"]], rate = p[["a"]] * p[["k"]] / exp(1))
+
+growth_phenology(curves, methods = "gompertz")[, c("doy_max_rate", "max_rate")]
+```
+
+The parameter `nu` of the Richards function describes its form: growth is
+fastest when 37 % (`nu` close to 0, the Gompertz function), 50 % (`nu` = 1, the
+logistic function) or 63 % (`nu` = 3) of the final size is reached. It is
+difficult to estimate from weekly samples, so its standard error is often large,
+and in many series `nu` reaches its upper limit (`richards_max_nu = 3`), as in
+this tree. Its standard error is then `NA`. Without the limit the curve could
+rise exponentially and stop abruptly. Do not interpret `nu`, but the curve and
+its dates.
 
 ### Your own function
 
@@ -147,59 +183,3 @@ hierarchical$tree_effects
 
 `growth_phenology()` uses the common curve of the series. Cross-validation
 and bootstrap are not available for the hierarchical methods.
-
-## Data with dates and sub-daily measurements
-
-`XPSgrowth()` needs the day of the year. `prepare_growth_data()` calculates it
-from dates or date-times and can aggregate sub-daily measurements to one
-value per day. The example simulates hourly dendrometer measurements of one
-tree and uses the daily maximum.
-
-```{r}
-set.seed(1)
-
-hourly <- data.frame(tree = "T1",
-                     time = seq(as.POSIXct("2021-03-01 00:00", tz = "UTC"),
-                                by = "hour", length.out = 24 * 200))
-
-day <- as.numeric(format(hourly$time, "%j")) +
-  as.numeric(format(hourly$time, "%H")) / 24
-
-hourly$width <- 1.8 * exp(-exp(6 - 0.045 * day)) + 0.03 * sin(2 * pi * day) +
-  rnorm(nrow(hourly), 0, 0.01)
-
-daily <- prepare_growth_data(hourly, date_var = "time", aggregate = "max")
-head(daily)
-
-dendrometer <- XPSgrowth(daily, ID_vars = c("tree", "season"),
-                         fitting_method = c("gompertz", "scam"),
-                         unified_parameters = TRUE, gam_k = 30,
-                         progress = FALSE)
-
-plot(dendrometer)
-growth_phenology(dendrometer)[, c("key", "method", "onset", "cessation",
-                                  "doy_max_rate")]
-```
-
-Daily data need a more flexible spline than weekly samples, so `gam_k` is
-larger here. The growth curves start at zero. If the dendrometer measurements
-start at another value, subtract the first value of each tree and season before
-fitting.
-
-With `aggregate = "none"` the measurements keep their time of the day as a
-fraction of the day, and can be fitted directly.
-
-### Seasons that cross the New Year
-
-In the Southern Hemisphere the growing season starts in one calendar year and
-ends in the next. With `season_start` the days are counted from the selected
-day, and each season gets its own label.
-
-```{r}
-south <- data.frame(tree = "T1",
-                    date = as.Date(c("2019-08-15", "2019-10-01", "2019-12-31",
-                                     "2020-01-01", "2020-03-15")),
-                    width = c(0, 120, 610, 615, 900))
-
-prepare_growth_data(south, date_var = "date", season_start = "07-01")
-```

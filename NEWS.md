@@ -1,3 +1,15 @@
+# rTG 1.1.4
+* new data set data_treetalkers: hourly dendrometer data of four trees from Slovenia
+* new vignette "Dendrometer data: from hourly values to growth curves"
+* new vignette "A complete example: does phloem grow earlier than xylem?"
+* the other vignettes describe the changes since rTG 1.0.4, the meaning of the parameters and the residual bootstrap
+* Richards function: the shape parameter nu has an upper limit (new argument richards_max_nu = 3), so growth is fastest when 37 % to 63 % of the final size is reached. Without the limit nu was larger than 10 in 11 of the 36 example series, and in 6 of them larger than 100. The curve then increased exponentially and stopped abruptly, and in two series it jumped from zero to 8 % and 13 % of the final size within one day, because a part of the equation was larger than the largest number in R. With the limit the cross-validated error is practically the same. Results of the method "richards" from rTG 1.1.0 to 1.1.2 should be repeated
+* growth_cv(): the printed table has the new column relative_RMSE_cv, which can be used if the series differ in unit or size
+* doy and width can be arrays, e.g. the result of tapply() or scale(). Previously the method "scam" failed with the message "non-conformable arrays"
+
+# rTG 1.1.2
+* post-process algorithm of the 'gam', 'brnn', 'hgam' and 'double_gompertz' methods: a decrease of the fitted curve could set it to zero late in the season, or at the first sampling dates of a series that does not start at zero. Now only small values at the beginning of the season are set to zero, and only in series that start close to zero. The processed curve never decreases. The problem is present in all previous versions, but it was mostly hidden by the zeros added before the first measurement. Since rTG 1.1.0, which adds zeros only where they are needed, it affected for example the 'brnn' curve of one oak in the example data. All curves of the example data that changed are now closer to the measurements, the others are the same
+
 # rTG 1.1.1
 * double Gompertz function: a component has to take at least three sampling intervals to grow from 5 % to 95 % of its size (new argument d_gom_min_intervals). In rTG 1.1.0, which selected the fit with the lowest residual sum of squares without this limit, one component was completed within a week in 6 of the 36 example series, which gave unrealistic growth rates. With the limit the cross-validated error is lower for the example data
 * growth_phenology(): if growth had started before the first sampling, the days for the shares that were already reached on the first observed day (e.g. the onset of growth) and the duration are now NA. rTG 1.1.0 returned the first observed day instead. The new column share_at_start shows how much of the seasonal growth was already present on the first observed day

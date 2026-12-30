@@ -15,9 +15,14 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
 rTG (radial Tree Growth) fits curves to measurements of seasonal radial
 growth, such as the width or the number of cells of the developing xylem and
 phloem measured on microcores, or dendrometer measurements. This vignette
-shows the basic workflow. The other two vignettes describe growth phenology,
-cross-validation and uncertainty, and the additional fitting methods and
-data with dates.
+shows the basic workflow. The other vignettes are
+
+* `vignette("complete-example")`: a complete analysis, from the data to the
+  sentences for a paper,
+* `vignette("dendrometers")`: from hourly dendrometer data to growth curves,
+* `vignette("phenology-validation-uncertainty")`: the timing and rate of
+  growth, cross-validation and confidence bands,
+* `vignette("fitting-methods")`: all fitting methods and hierarchical models.
 
 ```{r setup}
 library(rTG)
@@ -142,7 +147,7 @@ plot(simulation_3)
 ```
 
 Use `add_zeros = "always"` (or `TRUE`) to add the zeros to all series, which
-was the behaviour of rTG 1.0.5 and earlier versions, and `"never"` (or
+was the behaviour of rTG 1.0.4 and earlier versions, and `"never"` (or
 `FALSE`) for none. The argument `add_zeros_threshold` defines what is close to
 zero.
 
@@ -164,6 +169,22 @@ simulation_4 <- XPSgrowth(rbind(spruce[spruce$Tree == "1", ], no_growth),
 
 simulation_4$failed
 ```
+
+## If you used rTG 1.0.4 or an earlier version
+
+Your scripts will run, but some results change:
+
+| In rTG 1.0.4 | Now | To get the previous result |
+|:---------------------------|:-------------------------|:-----------------------------|
+| Zeros were added before the first measurement of every series | only to series that start close to zero | `add_zeros = TRUE` |
+| The RMSE of `summary()` included the added zeros and was too low | measurements only | `summary(x, include_added_zeros = TRUE)` |
+| `plot()` had one panel for each method | one panel for each series, with the measurements | `plot(x, type = "methods")` |
+| The result of the double Gompertz function depended on random numbers | it is always the same, and the growth rate has a limit | not possible |
+| The packages brnn and minpack.lm were attached | they are only used internally | add `library(brnn)` or `library(minpack.lm)` |
+
+With `add_zeros = TRUE` the curves of the GAM and of the neural network are the
+same as in rTG 1.0.4, and those of the Gompertz function differ by less than
+0.001 %. All changes are listed in `news(package = "rTG")`.
 
 ## Citation
 

@@ -63,9 +63,15 @@ growth_phenology(simulation, methods = "gompertz")[, c("key", "total", "onset",
 | `growth_boot()`                    | bootstrap confidence bands of the curves and confidence intervals of phenology                                                                         |
 | `prepare_growth_data()`            | converts dates and sub-daily measurements to the day of the year                                                                                       |
 
-See the vignettes for details: `vignette("rTG")`,
-`vignette("phenology-validation-uncertainty")` and
-`vignette("methods-and-data")`.
+## Vignettes
+
+| vignette | content |
+|:---|:---|
+| `vignette("rTG")` | getting started |
+| `vignette("complete-example")` | a complete analysis: does phloem grow earlier than xylem? |
+| `vignette("dendrometers")` | from hourly dendrometer data to growth curves |
+| `vignette("phenology-validation-uncertainty")` | timing and rate of growth, cross-validation and confidence bands |
+| `vignette("fitting-methods")` | all fitting methods and hierarchical models |
 
 ## Citation
 

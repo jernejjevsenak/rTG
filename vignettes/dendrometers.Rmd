@@ -1,0 +1,284 @@
+---
+title: "Dendrometer data: from hourly values to growth curves"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Dendrometer data: from hourly values to growth curves}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5)
+
+# English names of the months
+invisible(Sys.setlocale("LC_TIME", "C"))
+```
+
+Automatic dendrometers measure the stem radius every hour or more often. But the
+radius is not only growth: the stem also shrinks and swells with its water. This
+vignette shows how to get from hourly measurements to the dates of growth, in
+four steps:
+
+1. calculate one value per day,
+2. select the growing season,
+3. let the season start at zero,
+4. fit the curves and calculate the dates.
+
+## The data
+
+The data set `data_treetalkers` has the hourly stem radius of four trees from
+Osankarica on Pohorje in Slovenia: one European beech, one silver fir and two
+Norway spruces. The radius is the change since the beginning of May 2026 in
+micrometres.
+
+```{r}
+library(rTG)
+library(ggplot2)
+data(data_treetalkers)
+
+head(data_treetalkers)
+```
+
+```{r}
+ggplot(data_treetalkers, aes(x = time, y = radius / 1000)) +
+  geom_line(linewidth = 0.3) +
+  facet_wrap(~ species + tree) +
+  labs(x = NULL, y = "Stem radius (mm)") +
+  theme_light()
+```
+
+```{r, include = FALSE}
+mm <- function(x) sprintf("%.1f", x / 1000)
+```
+
+The four trees grew differently:
+
+* The **beech** grew mostly in June and July. From the middle of August its radius
+  hardly changed.
+* The **fir** and the **spruce 91263117** grew more than twice as much, and their
+  growth continued until September.
+* The **spruce 91263120** is a difficult tree. In dry weather its stem shrank
+  strongly, several times during the season.
+
+In December all four stems shrank for some days, which is typical of frost.
+
+## Step 1: one value per day
+
+Two weeks in summer show the daily changes:
+
+```{r}
+two_weeks <- subset(data_treetalkers, format(time, "%m-%d") >= "07-28" &
+                      format(time, "%m-%d") <= "08-10")
+
+ggplot(two_weeks, aes(x = time, y = radius / 1000)) +
+  geom_line() +
+  facet_wrap(~ species + tree, scales = "free_y") +
+  labs(x = NULL, y = "Stem radius (mm)") +
+  theme_light()
+```
+
+The stem is thickest in the early morning. During the day the tree loses water
+and the stem shrinks until the afternoon. On 8 August, after rain, the stems
+swelled within a few hours. Most of these changes are not growth.
+
+The daily maximum depends least on the water that a tree loses during the day.
+Deslauriers et al. (2007) compare it with the daily mean and with the daily cycle
+of the stem. `prepare_growth_data()` calculates it, together with the day of the
+year:
+
+```{r}
+daily <- prepare_growth_data(data_treetalkers, date_var = "time",
+                             width_var = "radius", aggregate = "max")
+head(daily)
+```
+
+Days without measurements are missing in the result. This is no problem for the
+growth curves. Do not replace them with zeros.
+
+## Steps 2 and 3: the growing season, which starts at zero
+
+In the first half of May the fir and the spruces swelled by about 0.1 mm, before
+their growth started. In winter the stems shrank. These changes must not be in the
+data, so we keep only the days 135 to 300 (15 May to 27 October).
+A growth curve starts at zero, so we also subtract the mean of the first week:
+
+```{r}
+select_season <- function(data, from, to){
+
+  season <- data[data$doy >= from & data$doy <= to, ]
+
+  # subtract the mean of the first week from the values of each tree
+  first_week <- season[season$doy < from + 7, ]
+  start <- tapply(first_week$width, first_week$tree, mean)
+  season$width <- season$width - start[season$tree]
+
+  season
+}
+
+season <- select_season(daily, from = 135, to = 300)
+```
+
+The first and the last day are your decision. Look at the figure of the
+measurements before you choose them.
+
+## Step 4: curves and dates
+
+```{r}
+fit_dendrometers <- function(data){
+  XPSgrowth(data, ID_vars = c("species", "tree"),
+            fitting_method = c("richards", "scam"), unified_parameters = TRUE,
+            gam_k = 20, progress = FALSE)
+}
+
+fits <- fit_dendrometers(season)
+plot(fits)
+```
+
+Daily values have less scatter than microcores, so the spline can be more flexible
+than for weekly samples (`gam_k = 20`).
+
+```{r}
+dates <- growth_phenology(fits)
+dates[order(dates$tree), c("species", "tree", "method", "total", "onset",
+                           "doy_50", "cessation")]
+```
+
+```{r, include = FALSE}
+richards <- dates[dates$method == "richards", ]
+beech <- richards[richards$species == "Beech", ]
+conifers <- richards[richards$species != "Beech", ]
+calendar <- function(doy) sub("^0", "", format(as.Date("2025-12-31") + round(doy), "%d %B"))
+```
+
+The total growth is in micrometres: `r mm(beech$total)` mm in the beech and
+`r mm(min(conifers$total))` to `r mm(max(conifers$total))` mm in the conifers. The
+beech finished its growth much earlier. According to the Richards function it
+reached 95 % of its growth on day `r round(beech$cessation)`
+(`r calendar(beech$cessation)`), and the conifers
+`r round(min(conifers$cessation) - beech$cessation)` to
+`r round(max(conifers$cessation) - beech$cessation)` days later.
+
+The curves are smooth, but the growth of these trees started suddenly at the end
+of May. The onset from the curves can therefore be some days too early. With daily
+values you can check it in the measurements. This is the first day on which 5 % of
+the growth was reached:
+
+```{r}
+sapply(split(season, season$tree), function(tree){
+  min(tree$doy[tree$width >= 0.05 * max(tree$width)])
+})
+```
+
+## Growth or water?
+
+The daily maximum removes the daily changes, but not the dry periods. A common
+solution is the zero-growth concept: a tree does not grow while its stem is
+smaller than before (Zweifel et al. 2016). The stem has then only grown if the
+radius is larger than on any day before. This is the cumulative maximum, one line
+in R:
+
+```{r}
+season$growth <- ave(season$width, season$tree, FUN = cummax)
+```
+
+```{r, fig.height = 3.4}
+ggplot(subset(season, tree == "91263120"), aes(x = doy)) +
+  geom_line(aes(y = width / 1000, colour = "daily maximum")) +
+  geom_line(aes(y = growth / 1000, colour = "cumulative maximum"), linewidth = 0.8) +
+  scale_colour_manual(values = c("daily maximum" = "#8a8a8a",
+                                 "cumulative maximum" = "#257de0")) +
+  labs(x = "Day of the year", y = "Stem radius (mm)", colour = NULL,
+       title = "Spruce 91263120") +
+  theme_light() +
+  theme(legend.position = "top")
+```
+
+Does this change the end of growth?
+
+```{r}
+only_growth <- season
+only_growth$width <- only_growth$growth
+fits_growth <- fit_dendrometers(only_growth)
+
+ends <- merge(dates, growth_phenology(fits_growth),
+              by = c("species", "tree", "method"), suffixes = c("_day", "_cum"))
+
+ends$difference <- ends$cessation_cum - ends$cessation_day
+ends[, c("species", "tree", "method", "cessation_day", "cessation_cum", "difference")]
+```
+
+```{r, include = FALSE}
+difficult <- ends[ends$tree == "91263120", ]
+others <- ends[ends$tree != "91263120", ]
+```
+
+In the difficult spruce the end of growth from the spline is
+`r round(abs(difficult$difference[difficult$method == "scam"]))` days earlier, and in
+the other trees the difference is at most `r ceiling(max(abs(others$difference)))`
+days. So compare both versions, and if the dates differ as much as in this spruce, do
+not use the end of growth of the tree. The cumulative maximum is not perfect either:
+after rain a stem can also swell above its previous maximum.
+
+## What if the season starts too early?
+
+The four trees were measured from May. If the data are from the whole year, the
+swelling of the stem in spring can be as large as its growth. The data set
+`data_dendrometers` has the daily values of a black spruce and a sugar maple from
+Simoncouche in Canada:
+
+```{r, fig.height = 3.2}
+data(data_dendrometers)
+
+ggplot(data_dendrometers, aes(x = doy, y = width)) +
+  geom_vline(xintercept = c(135, 300), linetype = "dashed", colour = "grey50") +
+  geom_line() +
+  facet_wrap(~ species) +
+  theme_light()
+```
+
+Between days 100 and 140 the stem of the black spruce swells and shrinks several
+times. This is water and not growth. The dashed lines show the days 135 and 300.
+How much does the onset of growth depend on the first day that we select?
+
+```{r}
+onset <- function(first_day){
+  fit <- fit_dendrometers(select_season(data_dendrometers, from = first_day, to = 300))
+  phenology <- growth_phenology(fit, methods = "scam")
+  setNames(round(phenology$onset), phenology$species)
+}
+
+first_days <- c(100, 110, 120, 130, 140)
+data.frame(first_day = first_days, t(sapply(first_days, onset)))
+```
+
+If the season starts on day 100, the spline takes the swelling of the black
+spruce for growth, and the onset is about 50 days too early. The growth function
+does not solve this problem. With a later first day the onset changes by only a
+few days. So the exact day is not important, but the swelling must not be in the
+data.
+
+## Seasons that cross the New Year
+
+In the Southern Hemisphere the growing season starts in one calendar year and
+ends in the next. With `season_start` the days are counted from the selected
+day, and each season gets its own label.
+
+```{r}
+south <- data.frame(tree = "T1",
+                    date = as.Date(c("2019-08-15", "2019-10-01", "2019-12-31",
+                                     "2020-01-01", "2020-03-15")),
+                    width = c(0, 120, 610, 615, 900))
+
+prepare_growth_data(south, date_var = "date", season_start = "07-01")
+```
+
+## References
+
+Deslauriers, A., Rossi, S., Anfodillo, T., 2007. Dendrometer and intra-annual
+tree growth: What kind of information can be inferred? Dendrochronologia 25,
+113-124. <https://doi.org/10.1016/j.dendro.2007.05.003>
+
+Zweifel, R., Haeni, M., Buchmann, N., Eugster, W., 2016. Are trees able to grow in
+periods of stem shrinkage? New Phytologist 211, 839-849.
+<https://doi.org/10.1111/nph.13995>

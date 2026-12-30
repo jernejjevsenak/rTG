@@ -50,8 +50,10 @@
 #'  (width_cv) for each measurement
 #'  \item $k - the number of folds, NULL for leave-one-date-out
 #' }
-#' The \code{print} method shows the mean RMSE of each method and the number
-#' of series for which each method is the best, and the \code{plot} method the
+#' The \code{print} method shows the mean RMSE of each method, the mean of
+#' RMSE_cv relative to the best method of each series (relative_RMSE_cv), which
+#' can also be used if the series differ in unit or size, and the number of
+#' series for which each method is the best. The \code{plot} method shows the
 #' RMSE relative to the best method of each series.
 #'
 #' @export
@@ -123,7 +125,8 @@ growth_cv <- function(object, k = NULL, keys = NULL, methods = NULL,
 
         temp_result <- .fit_series(method,
                                    list(data = series_data[-test_rows, ],
-                                        zeros_added = settings$zeros_added[[i]]),
+                                        zeros_added = settings$zeros_added[[i]],
+                                        starts_at_zero = settings$starts_at_zero[[i]]),
                                    temp_parameters, settings,
                                    doy_range = range(series_data$doy))
 
@@ -275,17 +278,26 @@ print.xpsg_cv <- function(x, ...){
     table(factor(winners, levels = unique(s1$method)))
   }
 
+  # the series can differ in unit and size (e.g. number of cells and
+  # micrometres), so the errors are also compared within each series
+  relative_cv <- s1$RMSE_cv / stats::ave(s1$RMSE_cv, s1$key, FUN = function(z){
+    if (all(is.na(z))) NA_real_ else min(z, na.rm = TRUE)})
+
   overview <- data.frame(
     method = unique(s1$method),
     mean_RMSE = as.numeric(tapply(s1$RMSE, factor(s1$method, levels = unique(s1$method)), mean)),
     mean_RMSE_cv = as.numeric(tapply(s1$RMSE_cv, factor(s1$method, levels = unique(s1$method)), mean)),
+    relative_RMSE_cv = as.numeric(tapply(relative_cv, factor(s1$method, levels = unique(s1$method)),
+                                         mean, na.rm = TRUE)),
     best_RMSE = as.numeric(best("RMSE")),
     best_RMSE_cv = as.numeric(best("RMSE_cv")),
     stringsAsFactors = FALSE)
 
   print(overview, row.names = FALSE, digits = 4)
 
-  cat("\nbest_RMSE and best_RMSE_cv: the number of series for which the method has the lowest value\n")
+  cat("\nrelative_RMSE_cv: RMSE_cv divided by the lowest value of the same series, mean of",
+      "\n  all series. Use it if the series differ in unit or size",
+      "\nbest_RMSE, best_RMSE_cv: number of series for which the method has the lowest value\n")
 
   if (sum(s1$n_failed) > 0){
     cat("Refits failed for", sum(s1$n_failed), "measurement(s), see the column n_failed in $summary\n")

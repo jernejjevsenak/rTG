@@ -1,0 +1,288 @@
+---
+title: "A complete example: does phloem grow earlier than xylem?"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{A complete example: does phloem grow earlier than xylem?}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 7,
+                      fig.height = 4.5)
+options(digits = 4)
+```
+
+This vignette goes through a complete analysis, from the measurements to a
+figure and the sentences for a paper. The question is simple: does the phloem
+of a tree grow earlier in the season than its xylem?
+
+Each step is short. The other vignettes describe the functions and their
+settings in more detail.
+
+## 1. The data
+
+We use the beech (*Fagus sylvatica*, FASY) and Norway spruce (*Picea abies*,
+PCAB) trees from the site Panška reka. Six trees of each species were sampled
+about once a week in 2011. The growth of xylem and phloem was measured as the
+width of the new tissue in beech and as the number of cells in spruce.
+
+```{r setup}
+library(rTG)
+data(data_trees)
+
+trees <- subset(data_trees, Site == "PAN")
+table(trees$Species, trees$Tissue)
+```
+
+A series is one tissue of one tree, so there are 24 series.
+
+## 2. Fit several methods and look at the curves
+
+Two growth functions and a flexible spline are a good start:
+
+```{r}
+ID <- c("Species", "Tissue", "Site", "Year", "Tree")
+
+fits <- XPSgrowth(trees, ID_vars = ID,
+                  fitting_method = c("gompertz", "richards", "gam"),
+                  unified_parameters = TRUE, gam_k = 10, gam_sp = 0.5,
+                  progress = FALSE)
+
+fits
+```
+
+The overview would also list the series that could not be fitted. Then look at
+the curves. `plot(fits)` shows all series, here are the two tissues of one
+beech and one spruce:
+
+```{r}
+plot(fits, keys = c("FASY_PHLOEM_PAN_2011_1", "FASY_XYLEM_PAN_2011_1",
+                    "PCAB_PHLOEM_PAN_2011_1", "PCAB_XYLEM_PAN_2011_1"))
+```
+
+The xylem was not growing yet at the first sampling on day 76, so zeros were
+added before it (the pale points). In most phloem series a part of the tissue
+was already present, and no zeros were added.
+
+## 3. Choose one method for all series
+
+The dates of growth depend on the fitting method. A different method for each
+series would therefore create differences that do not exist in the trees.
+Choose one method for the whole study. Cross-validation is a fair way to
+compare the methods, because it predicts measurements that were not used for
+fitting:
+
+```{r}
+validation <- growth_cv(fits, k = 10, seed = 1)
+validation
+```
+
+The two species have different units, and the values of beech are much larger,
+so beech dominates the mean errors. The column `relative_RMSE_cv` and the number
+of series do not have this problem.
+
+The Richards function has the lowest cross-validated error, so we use it for all
+series.
+
+## 4. Calculate the dates
+
+```{r}
+dates <- growth_phenology(fits, methods = "richards")
+
+dates[dates$Tree == "1", c("Species", "Tissue", "share_at_start", "onset",
+                           "doy_25", "doy_50", "cessation")]
+```
+
+```{r, include = FALSE}
+phloem_na <- sum(is.na(dates$onset[dates$Tissue == "PHLOEM"]))
+```
+
+The onset is the day on which 5 % of the seasonal growth is reached. If more
+was already present on the first sampling day, the onset is not known and is
+`NA`. This is the case in `r phloem_na` of the 12 phloem series. Do not replace
+`NA` with the first sampling day, because growth had started before it.
+
+The onset of the two tissues can therefore not be compared. But the days on
+which 25 % and 50 % of the growth were reached are known in all 24 series, and
+they also depend much less on the fitting method.
+
+## 5. Compare the two tissues of each tree
+
+Both tissues were measured on the same trees, so we compare them within each
+tree. The function calculates the difference in days, phloem minus xylem, with
+a 95 % confidence interval:
+
+```{r}
+compare_tissues <- function(dates){
+
+  phloem <- dates[dates$Tissue == "PHLOEM", ]
+  xylem  <- dates[dates$Tissue == "XYLEM", ]
+  xylem  <- xylem[match(paste(phloem$Species, phloem$Tree),
+                        paste(xylem$Species, xylem$Tree)), ]
+
+  do.call(rbind, lapply(c("doy_25", "doy_50", "cessation"), function(day){
+    difference <- phloem[[day]] - xylem[[day]]
+    interval <- t.test(difference)$conf.int
+    data.frame(day, trees = length(difference), phloem_earlier = sum(difference < 0),
+               difference = mean(difference), lower = interval[1], upper = interval[2])
+  }))
+}
+
+result <- compare_tissues(dates)
+result
+```
+
+```{r, include = FALSE}
+r25 <- result[result$day == "doy_25", ]
+r50 <- result[result$day == "doy_50", ]
+end <- result[result$day == "cessation", ]
+d0 <- function(x) sprintf("%.0f", abs(x))
+```
+
+Phloem reached 25 % of its growth `r d0(r25$difference)` days before the xylem,
+and 50 % of its growth `r d0(r50$difference)` days before the xylem. It was
+earlier in `r r50$phloem_earlier` of `r r50$trees` trees.
+
+For the end of growth the interval includes zero, so these data do not show a
+difference. This does not mean that both tissues stop at the same time: the
+interval from `r sprintf("%.0f", end$lower)` to `r sprintf("%.0f", end$upper)`
+days is wide.
+
+## 6. The figure
+
+The two tissues differ in size, so the figure shows the share of the seasonal
+growth. The element `daily` has the fitted curves with one value per day:
+
+```{r}
+library(ggplot2)
+
+curves <- merge(fits$daily, dates[, c("key", "method", "total")], by = c("key", "method"))
+curves$share <- 100 * curves$width_pred / curves$total
+curves$Species <- factor(curves$Species, labels = c("Beech", "Norway spruce"))
+curves$Tissue <- factor(curves$Tissue, labels = c("Phloem", "Xylem"))
+
+ggplot(curves, aes(x = doy, y = share, group = key, colour = Tissue)) +
+  geom_hline(yintercept = 50, linetype = "dashed", colour = "grey50") +
+  geom_line(linewidth = 0.6) +
+  facet_wrap(~ Species) +
+  scale_colour_manual(values = c(Phloem = "#f47230", Xylem = "#257de0")) +
+  labs(x = "Day of the year", y = "Share of the seasonal growth (%)", colour = NULL) +
+  theme_light() +
+  theme(legend.position = "top")
+```
+
+Each line is one tree, and the dashed line marks 50 % of the seasonal growth.
+The phloem is ahead of the xylem in the first part of the season.
+
+Two xylem curves of beech differ from the others: they still increase at the end
+of sampling. In these trees (1 and 3) the last samples had a much wider xylem
+than the samples from the summer. Microcores are taken from different places on
+the stem, so this can be growth, or only a wider ring at these places. The data
+do not tell, so we come back to these two trees in the next step.
+
+## 7. Does the answer depend on our decisions?
+
+Three decisions could change the answer. The first one is the fitting method.
+This check takes one line, and it should be a part of every study:
+
+```{r}
+all_dates <- growth_phenology(fits)
+
+sapply(split(all_dates, all_dates$method), function(d){
+  setNames(compare_tissues(d)$difference, c("doy_25", "doy_50", "cessation"))
+})
+```
+
+For 25 % and 50 % of the growth, all three methods give the same answer. For
+the end of growth, even the direction depends on the method: phloem stops
+earlier than xylem according to the two growth functions and later according to
+the GAM. The first result can be published, the second cannot.
+
+The second decision was to keep the two unusual beech trees. This is the result
+without them:
+
+```{r}
+other_trees <- compare_tissues(subset(dates, !(Species == "FASY" & Tree %in% c("1", "3"))))
+other_trees
+```
+
+The difference is smaller for 50 % of the growth, and the intervals are narrower.
+But phloem is still earlier in every tree.
+
+The third decision was to count the phloem that was present at the first
+sampling as growth of this season. It could also be older. Does phloem only
+appear to be earlier because of this tissue? To find out, we subtract the first
+measurement of each series and repeat the analysis:
+
+```{r}
+new_tissue <- trees[order(trees$doy), ]
+new_tissue$width <- ave(new_tissue$width, new_tissue$Species, new_tissue$Tissue,
+                        new_tissue$Tree, FUN = function(width) width - width[1])
+
+new_fits <- XPSgrowth(new_tissue, ID_vars = ID, fitting_method = "richards",
+                      progress = FALSE)
+
+only_new <- compare_tissues(growth_phenology(new_fits))
+only_new
+```
+
+Phloem is again earlier in every tree, by about five weeks. So the answer does
+not depend on any of the three decisions.
+
+## 8. How certain are the dates of a single tree?
+
+The bootstrap gives confidence intervals for the dates of each series. Here for
+the two tissues of one spruce:
+
+```{r}
+spruce_1 <- growth_boot(fits, n_boot = 200, methods = "richards",
+                        keys = c("PCAB_PHLOEM_PAN_2011_1", "PCAB_XYLEM_PAN_2011_1"),
+                        seed = 1, progress = FALSE)
+
+intervals <- subset(spruce_1$phenology, variable %in% c("doy_25", "doy_50", "cessation"),
+                    c(key, variable, estimate, lower, upper))
+intervals[order(intervals$variable), ]
+```
+
+For 25 % and 50 % of the growth, the intervals of the two tissues do not
+overlap. For the end of growth they overlap almost completely.
+
+## 9. The text for the paper
+
+**Methods.** *Seasonal growth curves were fitted separately to the xylem and
+phloem of each tree (width of the tissue in beech, number of cells in spruce)
+with the R package rTG (version `r packageVersion("rTG")`; Jevšenak et al.
+2022). We compared the Gompertz
+function, the Richards function and a generalized additive model (k = 10,
+sp = 0.5) with 10-fold cross-validation, and used the Richards function for all
+series, because it had the lowest cross-validated error. From the fitted curves
+we calculated the days on which 25 %, 50 % and 95 % of the seasonal growth were
+reached, and compared the two tissues within each tree. The onset of growth was
+not compared, because in `r phloem_na` of 12 phloem series more than 5 % of the
+growth was present at the first sampling.*
+
+**Results.** *Phloem reached 25 % of its seasonal growth `r d0(r25$difference)`
+days (95 % confidence interval `r d0(r25$upper)` to `r d0(r25$lower)` days) and
+50 % `r d0(r50$difference)` days (`r d0(r50$upper)` to `r d0(r50$lower)` days)
+earlier than the xylem of the same tree (n = `r r50$trees` trees). The result was
+similar with all three fitting methods, without two beech trees with unusual
+xylem curves (`r d0(other_trees$difference[1])` and
+`r d0(other_trees$difference[2])` days), and when the tissue present at the first
+sampling was subtracted (`r d0(only_new$difference[1])` and
+`r d0(only_new$difference[2])` days). The end of growth did not differ clearly
+between the tissues.*
+
+These sentences have everything that a reader needs to repeat the analysis: the
+version of the package, the methods and their settings, how the method was
+chosen, and how the dates are defined. Remember also the limits of the data.
+Twelve trees from one site and one year answer the question for these trees and
+this year.
+
+## References
+
+Jevšenak J, Gričar J, Rossi S, Prislan P (2022) Modelling seasonal dynamics of
+secondary growth in R. *Ecography* 2022(9): e06030.
+<https://doi.org/10.1111/ecog.06030>
+
+The sources of the measurements are listed in the help page `?data_trees`.

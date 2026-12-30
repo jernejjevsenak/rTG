@@ -20,8 +20,10 @@
 #'
 #' The growth curves start at zero. Dendrometer measurements with another
 #' starting value should therefore be expressed as the difference from the
-#' first value of the season before they are used in
-#' \code{\link{XPSgrowth}}.
+#' beginning of the season, e.g. from the mean of the first week, before they
+#' are used in \code{\link{XPSgrowth}}. The vignette
+#' \code{vignette("dendrometers", package = "rTG")} shows all steps from hourly
+#' dendrometer data to growth curves.
 #'
 #' @param data a data frame with a column of dates or date-times, a column
 #' with the measurements and ID variables
@@ -46,16 +48,11 @@
 #' @export
 #'
 #' @examples
-#' # hourly measurements of two months, aggregated to the daily maximum
-#' hourly <- data.frame(
-#'   tree = "T1",
-#'   time = seq(as.POSIXct("2021-04-01 00:00", tz = "UTC"),
-#'              as.POSIXct("2021-05-31 23:00", tz = "UTC"), by = "hour"))
+#' # hourly dendrometer data, aggregated to the daily maximum
+#' data(data_treetalkers)
 #'
-#' hourly$width <- 1 / (1 + exp(-(as.numeric(format(hourly$time, "%j")) - 121) / 8)) +
-#'   0.02 * sin(2 * pi * as.numeric(format(hourly$time, "%H")) / 24)
-#'
-#' daily <- prepare_growth_data(hourly, date_var = "time", aggregate = "max")
+#' daily <- prepare_growth_data(data_treetalkers, date_var = "time",
+#'                              width_var = "radius", aggregate = "max")
 #' head(daily)
 #'
 #' # a season that starts on 1 July (Southern Hemisphere)

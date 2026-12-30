@@ -95,7 +95,8 @@ print.xpsg <- function(x, ...){
       (is.data.frame(z) && nrow(z) < 1) || (is.list(z) && length(z) < 1)},
     logical(1))
 
-  cat("\nElements:", paste(names(x)[has_content], collapse = ", "), "\n")
+  elements <- paste("Elements:", paste(names(x)[has_content], collapse = ", "))
+  cat("", strwrap(elements, width = 80, exdent = 2), sep = "\n")
 
   invisible(x)
 }

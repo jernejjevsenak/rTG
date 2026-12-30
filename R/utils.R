@@ -106,7 +106,9 @@
 
 # Prepares one series: marks the measurements and adds the zeros. If the
 # trees are known (tree_var), the zeros are added for each tree separately.
-# Returns the data and the information whether the zeros were added.
+# Returns the data and the information whether the zeros were added and
+# whether the series starts close to zero. The second one is only tested with
+# add_zeros = "auto", otherwise it is TRUE as in the previous versions.
 .prepare_series <- function(temp_data, settings){
 
   temp_data$note <- "raw measurement"
@@ -114,9 +116,10 @@
 
   if (is.null(settings$tree_var)){
 
-    if (.zeros_needed(temp_data, settings$add_zeros,
-                      settings$add_zeros_threshold)){
+    needed <- .zeros_needed(temp_data, settings$add_zeros,
+                            settings$add_zeros_threshold)
 
+    if (needed){
       temp_data <- .add_zero_rows(temp_data, settings$add_zeros_before)
     }
 
@@ -125,14 +128,12 @@
     tree_list <- split(temp_data, factor(temp_data[[settings$tree_var]],
                          levels = unique(temp_data[[settings$tree_var]])))
 
-    tree_list <- lapply(tree_list, function(x){
+    needed <- vapply(tree_list, .zeros_needed, logical(1),
+                     add_zeros = settings$add_zeros,
+                     add_zeros_threshold = settings$add_zeros_threshold)
 
-      if (.zeros_needed(x, settings$add_zeros, settings$add_zeros_threshold)){
-        x <- .add_zero_rows(x, settings$add_zeros_before)
-      }
-
-      x
-    })
+    tree_list[needed] <- lapply(tree_list[needed], .add_zero_rows,
+                                add_zeros_before = settings$add_zeros_before)
 
     temp_data <- do.call(rbind, tree_list)
   }
@@ -140,13 +141,14 @@
   rownames(temp_data) <- NULL
 
   list(data = temp_data,
-       zeros_added = settings$add_zeros == "always" | nrow(temp_data) > n_before)
+       zeros_added = settings$add_zeros == "always" | nrow(temp_data) > n_before,
+       starts_at_zero = settings$add_zeros != "auto" | any(needed))
 }
 
-# The numerical thresholds of the algorithm (0.01 and 0.0001) were chosen for
-# curves with a seasonal maximum of about 1000, e.g. widths in micrometres.
-# They are multiplied by this factor, so that the result does not depend on
-# the unit in which width is expressed.
+# The numerical threshold of the algorithm (0.01) was chosen for curves with a
+# seasonal maximum of about 1000, e.g. widths in micrometres. It is multiplied
+# by this factor, so that the result does not depend on the unit in which width
+# is expressed.
 .unit_scale <- function(pred){
 
   max(abs(pred), na.rm = TRUE) / 1000
@@ -174,11 +176,17 @@
 
 }
 
-# Post-processing of the fitted curve (brnn, gam and double Gompertz): removes
-# negative predictions and the decrease at the beginning of the season, and
-# keeps the cumulative curve from decreasing later in the season.
+# Post-processing of the fitted curve (brnn, gam and double Gompertz). A
+# cumulative growth curve does not decrease:
+# 1 At the beginning of the season, negative predictions and small decreasing
+#   predictions (below the average and below zero_share of the maximum) are set
+#   to zero, together with everything before them. This applies only until
+#   growth has started, i.e. until the curve has risen by 10 % of its maximum.
+#   Without these conditions a decrease late in the season, or in a series that
+#   does not start at zero, would set the curve to zero.
+# 2 Any other decrease is replaced by the last largest value.
 # temp_data must be sorted by doy and have the column width_pred.
-.post_process_curve <- function(temp_data, avg_fit, tol, always_loop = FALSE){
+.post_process_curve <- function(temp_data, avg_fit, zero_share = 0.1){
 
   n <- nrow(temp_data)
 
@@ -191,40 +199,18 @@
   first_diff <- pred - c(NA, pred[-n])
   first_diff[1] <- first_diff[2]
 
-  # In case of negative predictions
-  if (any(pred < 0)){
+  # the increase of the curve since its lowest value, before each day
+  rise <- cummax(pred - cummin(pred))
+  started <- c(FALSE, rise[-n] >= 0.1 * max(pred))
 
-    th_doy <- max(temp_data$doy[pred < 0])
-    pred <- ifelse(temp_data$doy <= th_doy, 0, pred)
+  before_season <- (pred < 0 & seq_len(n) < which.max(pred)) |
+    (first_diff < 0 & pred < avg_fit & pred < zero_share * max(pred) & !started)
 
+  if (any(before_season)){
+    pred[seq_len(max(which(before_season)))] <- 0
   }
 
-  pred <- ifelse(first_diff < 0 & (pred < avg_fit), 0,
-                 ifelse(pred < 0, 0, pred))
-
-  if (always_loop || any(first_diff[pred > avg_fit] < 0)){
-
-    for (J in seq_len(n)){
-
-      J_prev <- if (J == 1) 1 else J - 1
-
-      if (pred[J] < tol){
-
-        next()
-
-      } else if (first_diff[J] < 0){
-
-        pred[J] <- pred[J_prev]
-
-      } else if ((pred[J] - pred[J_prev]) < 0){
-
-        pred[J] <- pred[J_prev]
-
-      }
-    }
-  }
-
-  temp_data$width_pred <- pred
+  temp_data$width_pred <- cummax(pmax(pred, 0))
 
   temp_data
 }
@@ -233,10 +219,9 @@
 # (sorted by doy). The thresholds are calculated from the predictions for the
 # observations (info = NULL) and are then reused for the daily curve, so both
 # are processed in the same way.
-.pp_apply <- function(doy, pred, method, zeros_added, post_process,
-                      info = NULL){
+.pp_apply <- function(doy, pred, method, prep, settings, info = NULL){
 
-  if (post_process == FALSE){
+  if (settings$post_process == FALSE){
     return(list(pred = pred, info = NULL))
   }
 
@@ -265,16 +250,19 @@
     avg_fit <- mean(pred)
 
     # That is a rule of thumb, but works nice for all the data
-    if (method %in% c("gam", "hgam") & zeros_added == FALSE){
+    if (method %in% c("gam", "hgam") & prep$zeros_added == FALSE){
       avg_fit <- avg_fit / 2
     }
 
-    info <- list(avg_fit = avg_fit, tol = 0.0001 * .unit_scale(pred))
+    info <- list(avg_fit = avg_fit)
   }
 
+  # in a series that does not start close to zero, the first predictions are
+  # not set to zero
+  zero_share <- ifelse(prep$starts_at_zero, 0.1, settings$add_zeros_threshold)
+
   temp <- .post_process_curve(data.frame(doy = doy, width_pred = pred),
-                              avg_fit = info$avg_fit, tol = info$tol,
-                              always_loop = method %in% c("gam", "hgam"))
+                              avg_fit = info$avg_fit, zero_share = zero_share)
 
   list(pred = temp$width_pred, info = info)
 }

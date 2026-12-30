@@ -47,9 +47,7 @@ phenology[, c("key", "method", "total", "onset", "cessation", "duration",
 ```
 
 The dates differ among the methods, most of all the onset and cessation, so
-compare only curves fitted with the same method and settings. A spline with few
-basis functions smooths the beginning of the season and gives a too early
-onset; a larger `gam_k`, e.g. 20, reduces this.
+compare only curves fitted with the same method and settings.
 
 The shares that define the onset and cessation can be changed:
 
@@ -151,4 +149,21 @@ intervals[intervals$variable %in% c("onset", "cessation", "duration", "doy_max_r
 
 With `type = "residual"` the differences between the measurements and the
 fitted values are resampled instead of the measurements, which keeps all
-sampling dates in each replicate.
+sampling dates in each replicate. This type assumes that the scatter is the same
+during the whole season. In microcore data it is usually much larger at the end
+of the season than at its beginning. The large differences from the end are then
+also used at the beginning, and the interval of the onset becomes too wide:
+
+```{r}
+residual <- growth_boot(simulation, n_boot = 60,
+                        keys = "PCAB_XYLEM_PAN_2011_1",
+                        methods = "gompertz", type = "residual",
+                        seed = 1, progress = FALSE)
+
+onset <- function(x) subset(x$phenology, method == "gompertz" & variable == "onset",
+                            c(estimate, lower, upper))
+
+rbind(case = onset(uncertainty), residual = onset(residual))
+```
+
+The default type (`"case"`) is therefore the better choice for microcores.

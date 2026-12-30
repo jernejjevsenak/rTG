@@ -45,8 +45,10 @@ a list of class 'xpsg_cv' with the elements:
  (width_cv) for each measurement
  \item $k - the number of folds, NULL for leave-one-date-out
 }
-The \code{print} method shows the mean RMSE of each method and the number
-of series for which each method is the best, and the \code{plot} method the
+The \code{print} method shows the mean RMSE of each method, the mean of
+RMSE_cv relative to the best method of each series (relative_RMSE_cv), which
+can also be used if the series differ in unit or size, and the number of
+series for which each method is the best. The \code{plot} method shows the
 RMSE relative to the best method of each series.
 }
 \description{
